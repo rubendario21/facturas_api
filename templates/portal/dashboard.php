@@ -4,7 +4,7 @@
     <h1>Resumen</h1>
     <p class="muted"><?= $e(View::longDate(new DateTime())) ?></p>
   </div>
-  <?php if ($issuerReady): ?>
+  <?php if ($issuerReady && $can('facturas')): ?>
     <a class="btn btn--primary" href="<?= View::url('/facturas/nueva') ?>"><?= View::icon('mas') ?>Nueva factura</a>
   <?php endif; ?>
 </header>
@@ -12,7 +12,7 @@
 <?php if (!$issuerReady): ?>
   <div class="notice">
     <p><strong>Falta completar los datos del emisor.</strong> Sin nombre e identificación fiscal no se pueden crear facturas.</p>
-    <?php if ($isAdmin): ?><a class="btn btn--primary" href="<?= View::url('/emisor') ?>">Completar datos</a><?php endif; ?>
+    <?php if ($can('emisor')): ?><a class="btn btn--primary" href="<?= View::url('/emisor') ?>">Completar datos</a><?php endif; ?>
   </div>
 <?php endif; ?>
 

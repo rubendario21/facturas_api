@@ -39,25 +39,7 @@ final class ReportService
         return array_keys(self::CATALOG);
     }
 
-    /** Informes que ve alguien: un administrador, todos; un miembro, los marcados. */
-    public static function keysFor(string $role, ?string $stored): array
-    {
-        if ($role === 'admin') {
-            return self::keys();
-        }
-        return array_values(array_intersect(self::keys(), explode(',', (string) $stored)));
-    }
-
-    /** Lista recibida → texto para guardar. Rechaza los informes que no existen. */
-    public static function encode(mixed $keys): string
-    {
-        if (!is_array($keys) || array_filter($keys, fn($k) => !is_string($k) || !isset(self::CATALOG[$k]))) {
-            throw new ApiException(422, 'Hay informes que no existen en la lista.');
-        }
-        return implode(',', array_values(array_intersect(self::keys(), $keys)));
-    }
-
-    /** Lista de informes que puede ver el usuario. */
+    /** Lista de informes que puede ver el usuario (los que su rol tiene marcados). */
     public static function available(array $user): array
     {
         return array_map(fn($key) => self::info($key), $user['reports'] ?? []);

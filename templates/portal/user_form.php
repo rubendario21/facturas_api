@@ -1,11 +1,8 @@
 <?php
 use App\Portal\View;
-use App\ReportService;
 
 $isNew = $member === null;
 $action = $isNew ? View::url('/equipo/nuevo') : View::url('/equipo/' . $member['id']);
-$isAdminRole = ($values['role'] ?? 'member') === 'admin';
-$grantedReports = is_array($values['reports'] ?? null) ? $values['reports'] : [];
 ?>
 <a class="back" href="<?= View::url('/equipo') ?>"><?= View::icon('volver') ?>Equipo</a>
 <header class="page-head">
@@ -39,41 +36,21 @@ $grantedReports = is_array($values['reports'] ?? null) ? $values['reports'] : []
   <?php endif; ?>
   <label class="field">
     <span>Rol</span>
-    <select name="role" data-role>
-      <option value="member" <?= !$isAdminRole ? 'selected' : '' ?>>Miembro: factura y registra pagos</option>
-      <option value="admin" <?= $isAdminRole ? 'selected' : '' ?>>Administrador: además gestiona equipo y emisor</option>
-    </select>
+    <?php if ($roleLocked): ?>
+      <input value="<?= $e($member['role_name']) ?>" disabled>
+      <small><?= $isSelf ? 'No puedes cambiar tu propio rol: pídeselo a un administrador.' : 'Solo un administrador puede cambiar el rol de otro administrador.' ?></small>
+    <?php else: ?>
+      <select name="role_id" data-role-select required>
+        <?php foreach ($roles as $r): ?>
+          <?php if ($r['is_admin'] && !$manageAdmins) continue; ?>
+          <option value="<?= (int) $r['id'] ?>" <?= (int) ($values['role_id'] ?? 0) === $r['id'] ? 'selected' : '' ?>
+                  data-summary="<?= $e(View::roleSummary($r)) ?>"><?= $e($r['name']) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <small data-role-summary></small>
+      <?php if ($can('roles')): ?><small><a href="<?= View::url('/roles') ?>">Crear o editar roles</a></small><?php endif; ?>
+    <?php endif; ?>
   </label>
-  <label class="check">
-    <input type="checkbox" name="web_access" value="1" data-web <?= !empty($values['web_access']) || $isAdminRole ? 'checked' : '' ?> <?= $isAdminRole ? 'disabled' : '' ?>>
-    <span>
-      <strong>Puede entrar desde la web</strong>
-      <small data-web-help><?= $isAdminRole
-          ? 'Los administradores siempre pueden usar la web.'
-          : 'Para quien usa iPhone o prefiere el navegador: podrá facturar y registrar pagos igual que en la app.' ?></small>
-    </span>
-  </label>
-  <label class="check">
-    <input type="checkbox" name="can_void" value="1" data-void <?= !empty($values['can_void']) || $isAdminRole ? 'checked' : '' ?> <?= $isAdminRole ? 'disabled' : '' ?>>
-    <span>
-      <strong>Puede anular facturas y pagos</strong>
-      <small data-void-help><?= $isAdminRole
-          ? 'Los administradores siempre pueden anular.'
-          : 'En la app y en la web, indicando siempre el motivo. Anular una factura anula también todos sus pagos.' ?></small>
-    </span>
-  </label>
-  <fieldset class="check-group">
-    <legend>Informes que puede ver</legend>
-    <small data-reports-help><?= $isAdminRole
-        ? 'Los administradores siempre ven todos los informes.'
-        : 'En la app y en la web. Sin ninguno marcado, no verá la sección Informes.' ?></small>
-    <?php foreach (ReportService::CATALOG as $key => [$label]): ?>
-      <label class="check">
-        <input type="checkbox" name="reports[]" value="<?= $e($key) ?>" data-report <?= in_array($key, $grantedReports, true) || $isAdminRole ? 'checked' : '' ?> <?= $isAdminRole ? 'disabled' : '' ?>>
-        <span><?= $e($label) ?></span>
-      </label>
-    <?php endforeach; ?>
-  </fieldset>
   <?php if (!$accountLocked): ?>
     <label class="field">
       <span><?= $isNew ? 'Contraseña' : 'Restablecer contraseña' ?></span>

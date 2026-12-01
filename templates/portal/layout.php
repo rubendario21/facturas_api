@@ -5,12 +5,23 @@ $nav = [];
 if ($user) {
     $nav['resumen'] = ['Resumen', '/resumen'];
     $nav['facturas'] = ['Facturas', '/facturas'];
+    if ($can('inventario')) {
+        $nav['inventario'] = ['Inventario', '/inventario'];
+    }
+    if ($can('compras') || $can('anular_compras')) {
+        $nav['compras'] = ['Compras', '/compras'];
+    }
     if (!empty($user['reports'])) {
         $nav['informes'] = ['Informes', '/informes'];
     }
 }
-if ($isAdmin) {
+if ($can('equipo')) {
     $nav['equipo'] = ['Equipo', '/equipo'];
+}
+if ($can('roles')) {
+    $nav['roles'] = ['Roles', '/roles'];
+}
+if ($can('emisor')) {
     $nav['emisor'] = ['Datos del emisor', '/emisor'];
 }
 if ($isSuper) {
@@ -18,14 +29,14 @@ if ($isSuper) {
 }
 $initials = implode('', array_map(fn($p) => mb_strtoupper(mb_substr($p, 0, 1)),
     array_slice(array_values(array_filter(explode(' ', $account['name']))), 0, 2)));
-$roleLabel = $user === null ? 'Plataforma' : ($user['role'] === 'admin' ? 'Administración' : 'Equipo');
+$roleLabel = $user === null ? 'Plataforma' : (string) $user['role_name'];
 ?>
 <!doctype html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= $e($title) ?> · <?= $e($business['name'] ?? 'Facturas') ?></title>
+  <title><?= $e($title) ?> · <?= $e($business['name'] ?? 'Vendora') ?></title>
   <script>
     // Tema antes de pintar, para evitar el destello al cargar.
     try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -34,6 +45,8 @@ $roleLabel = $user === null ? 'Plataforma' : ($user['role'] === 'admin' ? 'Admin
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="<?= View::asset('vendor/bootstrap-portal.min.css') ?>">
+  <link rel="icon" type="image/png" href="<?= View::asset('brand/favicon.png') ?>">
+  <link rel="apple-touch-icon" href="<?= View::asset('brand/apple-touch-icon.png') ?>">
   <link rel="stylesheet" href="<?= View::asset('portal.css') ?>">
 </head>
 <body>
@@ -42,15 +55,16 @@ $roleLabel = $user === null ? 'Plataforma' : ($user['role'] === 'admin' ? 'Admin
     <button type="button" class="topbar__menu" data-bs-toggle="offcanvas" data-bs-target="#menu" aria-controls="menu" aria-label="Abrir menú">
       <?= View::icon('menu') ?>
     </button>
-    <strong class="topbar__title"><?= $e($business['name'] ?? 'Facturas') ?></strong>
+    <span class="topbar__title">
+      <strong><?= $e($business['name'] ?? 'Vendora') ?></strong>
+      <span class="by-vendora">by <b>Vendora</b></span>
+    </span>
   </header>
 
   <aside class="sidebar offcanvas-start" id="menu" tabindex="-1" aria-label="Menú">
     <button type="button" class="btn-close sidebar__close" data-bs-dismiss="offcanvas" aria-label="Cerrar menú"></button>
+    <img class="sidebar__logo" src="<?= View::asset('brand/logo_on_dark.png') ?>" alt="Vendora">
     <div class="brand">
-      <span class="brand__mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><path class="brand__check" d="M9 11l2 2 4-4"/></svg>
-      </span>
       <?php if (count($businesses) > 1): ?>
         <div class="switcher">
           <details class="switcher__box" data-switcher>
@@ -74,7 +88,7 @@ $roleLabel = $user === null ? 'Plataforma' : ($user['role'] === 'admin' ? 'Admin
         </div>
       <?php else: ?>
         <span class="brand__text">
-          <strong title="<?= $e($business['name'] ?? 'Facturas') ?>"><?= $e($business['name'] ?? 'Facturas') ?></strong>
+          <strong title="<?= $e($business['name'] ?? 'Vendora') ?>"><?= $e($business['name'] ?? 'Vendora') ?></strong>
           <span><?= $e($roleLabel) ?></span>
         </span>
       <?php endif; ?>

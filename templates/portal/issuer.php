@@ -55,6 +55,14 @@ $val = fn(string $k, string $default = '') => $e($v[$k] ?? $default);
         </div>
         <small class="muted">Si el próximo número ya está usado, el servidor salta al siguiente libre.</small>
       </section>
+
+      <section class="panel panel--pad stack">
+        <h2>Precio de venta</h2>
+        <label class="field"><span>Factor global</span>
+          <input name="sale_factor" inputmode="decimal" required value="<?= $e(View::factor((float) ($v['sale_factor'] ?? 1.3))) ?>"></label>
+        <small class="muted">Precio de venta = costo de la última compra × factor. Con 1,30 un artículo que cuesta 1.000 se vende a 1.300.
+          Se aplica a los artículos sin factor propio; cada artículo puede tener el suyo en Inventario.</small>
+      </section>
     </div>
   </div>
   <div class="form__actions form__actions--sticky">

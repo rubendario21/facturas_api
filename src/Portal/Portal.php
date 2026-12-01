@@ -9,15 +9,18 @@ use App\Auth;
 use App\BusinessService;
 use App\Controllers\AuthController;
 use App\Database;
+use App\Inventory;
+use App\Permissions;
 use App\ReportService;
+use App\RoleService;
 use App\SyncService;
 use App\UserService;
 
 /**
  * Portal web (/admin): versión web de la app más la administración.
  *
- * - Miembros con acceso web: resumen, facturas, pagos, recibos.
- * - Administradores del negocio: además equipo y datos del emisor.
+ * - Cada persona ve las secciones que permite su rol en el negocio (permiso
+ *   "Usar el portal web" para entrar; ver App\Permissions).
  * - Superadministrador: además los negocios de la plataforma, y puede entrar
  *   en cualquiera.
  *
@@ -63,7 +66,9 @@ final class Portal
         }
 
         $uuid = '([0-9a-f-]{36})';
-        // [método, ruta, acción, requisito: 'negocio' | 'anular' | 'admin' | 'super' | null]
+        // [método, ruta, acción, requisito]. Requisito: null (solo sesión),
+        // 'super', 'negocio' (estar en un negocio) o un permiso del rol
+        // (ver App\Permissions), que también exige estar en un negocio.
         $routes = [
             ['GET', '#^/$#', fn() => $this->redirect($this->user ? '/resumen' : '/negocios'), null],
             ['POST', '#^/salir$#', fn() => $this->logout(), null],
@@ -73,28 +78,48 @@ final class Portal
 
             ['GET', '#^/resumen$#', fn() => $this->dashboard(), 'negocio'],
             ['GET', '#^/facturas$#', fn() => $this->invoices(), 'negocio'],
-            ['GET', '#^/facturas/nueva$#', fn() => $this->invoiceForm(null), 'negocio'],
-            ['POST', '#^/facturas/nueva$#', fn() => $this->saveInvoice(null), 'negocio'],
+            ['GET', '#^/facturas/nueva$#', fn() => $this->invoiceForm(null), 'facturas'],
+            ['POST', '#^/facturas/nueva$#', fn() => $this->saveInvoice(null), 'facturas'],
             ['GET', "#^/facturas/$uuid$#", fn($id) => $this->invoice($id), 'negocio'],
-            ['GET', "#^/facturas/$uuid/editar$#", fn($id) => $this->invoiceForm($id), 'negocio'],
-            ['POST', "#^/facturas/$uuid/editar$#", fn($id) => $this->saveInvoice($id), 'negocio'],
+            ['GET', "#^/facturas/$uuid/editar$#", fn($id) => $this->invoiceForm($id), 'facturas'],
+            ['POST', "#^/facturas/$uuid/editar$#", fn($id) => $this->saveInvoice($id), 'facturas'],
             ['GET', "#^/facturas/$uuid/imprimir$#", fn($id) => $this->printInvoice($id), 'negocio'],
-            ['POST', "#^/facturas/$uuid/pagos$#", fn($id) => $this->addPayment($id), 'negocio'],
+            ['POST', "#^/facturas/$uuid/pagos$#", fn($id) => $this->addPayment($id), 'pagos'],
             ['POST', "#^/facturas/$uuid/anular$#", fn($id) => $this->voidInvoice($id), 'anular'],
             ['GET', "#^/pagos/$uuid/recibo$#", fn($id) => $this->printReceipt($id), 'negocio'],
             ['POST', "#^/pagos/$uuid/anular$#", fn($id) => $this->voidPayment($id), 'anular'],
 
+            ['GET', '#^/inventario$#', fn() => $this->inventory(), 'inventario'],
+            ['GET', '#^/inventario/nuevo$#', fn() => $this->productForm(null), 'articulos'],
+            ['POST', '#^/inventario/nuevo$#', fn() => $this->saveProduct(null), 'articulos'],
+            ['GET', '#^/inventario/plantilla$#', fn() => $this->productTemplate(), 'articulos'],
+            ['GET', '#^/inventario/importar$#', fn() => $this->importForm(), 'articulos'],
+            ['POST', '#^/inventario/importar$#', fn() => $this->importProducts(), 'articulos'],
+            ['GET', "#^/inventario/$uuid$#", fn($id) => $this->productForm($id), 'articulos'],
+            ['POST', "#^/inventario/$uuid$#", fn($id) => $this->saveProduct($id), 'articulos'],
+            ['GET', '#^/compras$#', fn() => $this->purchases(), 'negocio'],
+            ['GET', '#^/compras/nueva$#', fn() => $this->purchaseForm(), 'compras'],
+            ['POST', '#^/compras/nueva$#', fn() => $this->savePurchase(), 'compras'],
+            ['GET', "#^/compras/$uuid$#", fn($id) => $this->purchase($id), 'negocio'],
+            ['POST', "#^/compras/$uuid/anular$#", fn($id) => $this->voidPurchase($id), 'anular_compras'],
+
             ['GET', '#^/informes$#', fn() => $this->reports(), 'negocio'],
             ['GET', '#^/informes/([a-z-]+)$#', fn($key) => $this->report($key), 'negocio'],
 
-            ['GET', '#^/equipo$#', fn() => $this->team(), 'admin'],
-            ['GET', '#^/equipo/nuevo$#', fn() => $this->userForm(null), 'admin'],
-            ['POST', '#^/equipo/nuevo$#', fn() => $this->createUser(), 'admin'],
-            ['GET', '#^/equipo/(\d+)$#', fn($id) => $this->userForm((int) $id), 'admin'],
-            ['POST', '#^/equipo/(\d+)$#', fn($id) => $this->updateUser((int) $id), 'admin'],
-            ['POST', '#^/equipo/(\d+)/quitar$#', fn($id) => $this->removeUser((int) $id), 'admin'],
-            ['GET', '#^/emisor$#', fn() => $this->issuerForm(), 'admin'],
-            ['POST', '#^/emisor$#', fn() => $this->saveIssuer(), 'admin'],
+            ['GET', '#^/equipo$#', fn() => $this->team(), 'equipo'],
+            ['GET', '#^/equipo/nuevo$#', fn() => $this->userForm(null), 'equipo'],
+            ['POST', '#^/equipo/nuevo$#', fn() => $this->createUser(), 'equipo'],
+            ['GET', '#^/equipo/(\d+)$#', fn($id) => $this->userForm((int) $id), 'equipo'],
+            ['POST', '#^/equipo/(\d+)$#', fn($id) => $this->updateUser((int) $id), 'equipo'],
+            ['POST', '#^/equipo/(\d+)/quitar$#', fn($id) => $this->removeUser((int) $id), 'equipo'],
+            ['GET', '#^/roles$#', fn() => $this->roles(), 'roles'],
+            ['GET', '#^/roles/nuevo$#', fn() => $this->roleForm(null), 'roles'],
+            ['POST', '#^/roles/nuevo$#', fn() => $this->saveRole(null), 'roles'],
+            ['GET', '#^/roles/(\d+)$#', fn($id) => $this->roleForm((int) $id), 'roles'],
+            ['POST', '#^/roles/(\d+)$#', fn($id) => $this->saveRole((int) $id), 'roles'],
+            ['POST', '#^/roles/(\d+)/eliminar$#', fn($id) => $this->deleteRole((int) $id), 'roles'],
+            ['GET', '#^/emisor$#', fn() => $this->issuerForm(), 'emisor'],
+            ['POST', '#^/emisor$#', fn() => $this->saveIssuer(), 'emisor'],
 
             ['GET', '#^/negocios$#', fn() => $this->businessList(), 'super'],
             ['GET', '#^/negocios/nuevo$#', fn() => $this->businessForm(), 'super'],
@@ -113,13 +138,10 @@ final class Portal
             if ($needs === 'super' && !$this->account['is_superadmin']) {
                 $this->forbidden();
             }
-            if (in_array($needs, ['negocio', 'anular', 'admin'], true) && $this->user === null) {
+            if ($needs !== null && $needs !== 'super' && $this->user === null) {
                 $this->redirect('/negocios');
             }
-            if ($needs === 'admin' && !$this->isAdmin()) {
-                $this->forbidden();
-            }
-            if ($needs === 'anular' && !$this->canVoid()) {
+            if ($needs !== null && $needs !== 'super' && $needs !== 'negocio' && !$this->can($needs)) {
                 $this->forbidden();
             }
             $handler(...array_slice($m, 1));
@@ -129,14 +151,10 @@ final class Portal
         $this->page('error', 'Página no encontrada', ['message' => 'Esta página no existe.']);
     }
 
-    private function isAdmin(): bool
+    /** ¿Tiene el rol actual este permiso en el negocio actual? */
+    private function can(string $permission): bool
     {
-        return $this->user !== null && $this->user['role'] === 'admin';
-    }
-
-    private function canVoid(): bool
-    {
-        return $this->user !== null && !empty($this->user['can_void']);
+        return Auth::can($this->user, $permission);
     }
 
     private function forbidden(): never
@@ -180,8 +198,9 @@ final class Portal
             return Database::all('SELECT id, name, active FROM businesses ORDER BY active DESC, name');
         }
         return Database::all(
-            'SELECT b.id, b.name, b.active FROM memberships m JOIN businesses b ON b.id = m.business_id
-             WHERE m.user_id = ? AND m.active = 1 AND b.active = 1 AND (m.role = \'admin\' OR m.web_access = 1)
+            'SELECT b.id, b.name, b.active
+             FROM memberships m JOIN businesses b ON b.id = m.business_id JOIN roles r ON r.id = m.role_id
+             WHERE m.user_id = ? AND m.active = 1 AND b.active = 1 AND (r.is_admin = 1 OR FIND_IN_SET(\'web\', r.permissions))
              ORDER BY b.name',
             [$account['id']],
         );
@@ -198,8 +217,8 @@ final class Portal
         if ($account['is_superadmin']) {
             $b = Database::one('SELECT id, name FROM businesses WHERE id = ?', [$businessId]);
             if ($b) {
-                return $account + ['business_id' => (int) $b['id'], 'business_name' => $b['name'],
-                    'role' => 'admin', 'web_access' => true, 'can_void' => true, 'reports' => ReportService::keys()];
+                return array_merge($account, ['business_id' => (int) $b['id'], 'business_name' => $b['name']],
+                    Auth::rolePart(null, 'Superadministrador', true, null));
             }
         }
         return null;
@@ -429,7 +448,9 @@ final class Portal
             'payments' => $payments,
             'creator' => $creator['name'] ?? null,
             'voider' => $voider['name'] ?? null,
-            'canVoid' => $this->canVoid(),
+            'canVoid' => $this->can('anular'),
+            'canPay' => $this->can('pagos'),
+            'canEdit' => $this->can('facturas'),
             'paymentError' => $_SESSION['payment_error'] ?? null,
             'paymentValues' => $_SESSION['payment_values'] ?? null,
             'methods' => ['Efectivo', 'Transferencia', 'Tarjeta', 'Otro'],
@@ -450,10 +471,10 @@ final class Portal
             $this->redirect("/facturas/$id");
         }
         if (!$row && !$this->issuerReady()) {
-            $this->flash('error', $this->isAdmin()
+            $this->flash('error', $this->can('emisor')
                 ? 'Completa primero los datos del emisor: nombre e identificación fiscal.'
                 : 'Un administrador debe completar antes los datos del emisor.');
-            $this->redirect($this->isAdmin() ? '/emisor' : '/facturas');
+            $this->redirect($this->can('emisor') ? '/emisor' : '/facturas');
         }
         if ($values === null) {
             $values = $row ? $row + ['items_list' => json_decode($row['items'], true) ?: []] : [
@@ -465,7 +486,27 @@ final class Portal
         }
         $this->page('invoice_form', $row ? 'Editar ' . $row['number'] : 'Nueva factura', [
             'invoiceRow' => $row, 'values' => $values, 'error' => $error,
+            'products' => $this->saleProducts($row),
         ]);
+    }
+
+    /**
+     * Artículos que se pueden facturar, con lo disponible para esta factura:
+     * su stock más lo que ya tiene reservado la factura que se edita.
+     */
+    private function saleProducts(?array $invoiceRow): array
+    {
+        $reserved = $invoiceRow && $invoiceRow['voided_at'] === null
+            ? Inventory::quantities(json_decode($invoiceRow['items'], true) ?: []) : [];
+        $out = [];
+        foreach (Inventory::products((int) $this->user['business_id']) as $p) {
+            if (!$p['active'] && !isset($reserved[$p['id']])) {
+                continue;
+            }
+            $out[] = ['id' => $p['id'], 'code' => $p['code'], 'name' => $p['name'], 'unit' => $p['unit'],
+                'price' => $p['price'], 'available' => round($p['stock'] + ($reserved[$p['id']] ?? 0), 3)];
+        }
+        return $out;
     }
 
     private function saveInvoice(?string $id): void
@@ -477,7 +518,17 @@ final class Portal
             if ($desc === '' && trim((string) ($it['unit_price'] ?? '')) === '') {
                 continue;  // fila vacía
             }
-            $items[] = ['description' => $desc, 'quantity' => $num($it['quantity'] ?? ''), 'unit_price' => $num($it['unit_price'] ?? '')];
+            $line = ['description' => $desc, 'quantity' => $num($it['quantity'] ?? ''), 'unit_price' => $num($it['unit_price'] ?? '')];
+            if (preg_match('/^[0-9a-f-]{36}$/', (string) ($it['product_id'] ?? ''))) {
+                $line['product_id'] = (string) $it['product_id'];
+            }
+            $items[] = $line;
+        }
+        // En la web siempre se sabe el stock: no se vende más de lo que hay.
+        $stockError = $this->stockError($id ? $this->findInvoice($id) : null, $items);
+        if ($stockError !== null) {
+            $this->invoiceForm($id, $stockError, $_POST + ['items_list' => $items ?: [['description' => '', 'quantity' => 1, 'unit_price' => '']]]);
+            return;
         }
         $data = [
             'id' => $id ?? self::uuid(),
@@ -499,6 +550,28 @@ final class Portal
         $number = $result['invoice']['number'];
         $this->flash('ok', $id ? "Factura $number guardada." : "Factura $number creada.");
         $this->redirect('/facturas/' . $data['id']);
+    }
+
+    /** Mensaje si algún artículo pide más de lo disponible; null si alcanza. */
+    private function stockError(?array $invoiceRow, array $items): ?string
+    {
+        $wanted = Inventory::quantities(array_filter($items, fn($i) => is_numeric($i['quantity'])));
+        if ($wanted === []) {
+            return null;
+        }
+        $available = array_column($this->saleProducts($invoiceRow), null, 'id');
+        foreach ($wanted as $productId => $qty) {
+            $p = $available[$productId] ?? null;
+            if ($p === null) {
+                return 'Uno de los artículos ya no existe en el inventario. Elígelo de nuevo.';
+            }
+            if ($qty > $p['available'] + 0.0005) {
+                return $p['available'] <= 0
+                    ? "«{$p['name']}» no tiene stock. Registra una compra antes de venderlo."
+                    : "Stock insuficiente de «{$p['name']}»: hay " . View::qty($p['available']) . " {$p['unit']} y pides " . View::qty($qty) . '.';
+            }
+        }
+        return null;
     }
 
     private function addPayment(string $invoiceId): void
@@ -593,6 +666,252 @@ final class Portal
         ], 'print');
     }
 
+    // ------------------------------------------------------------ inventario
+
+    private function inventory(): void
+    {
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $products = Inventory::products((int) $this->user['business_id']);
+        if ($q !== '') {
+            $products = array_values(array_filter($products, fn($p) => self::matches($q, $p['name'] . ' ' . $p['code'])));
+        }
+        $this->page('inventory', 'Inventario', [
+            'products' => $products,
+            'q' => $q,
+            'globalFactor' => Inventory::globalFactor((int) $this->user['business_id']),
+        ]);
+    }
+
+    private function productForm(?string $id, ?string $error = null, ?array $values = null): void
+    {
+        $product = null;
+        if ($id !== null) {
+            $row = Database::one('SELECT * FROM products WHERE id = ? AND business_id = ?', [$id, $this->user['business_id']]);
+            if ($row === null) {
+                http_response_code(404);
+                $this->page('error', 'Artículo no encontrado', ['message' => 'Ese artículo no existe en este negocio.']);
+                return;
+            }
+            $product = Inventory::productOut($row, Inventory::globalFactor((int) $this->user['business_id']));
+        }
+        $this->page('product_form', $product ? $product['name'] : 'Nuevo artículo', [
+            'product' => $product,
+            'error' => $error,
+            'values' => $values ?? ($product ?? ['name' => '', 'unit' => Inventory::DEFAULT_UNIT, 'factor' => null,
+                'active' => true, 'code' => '', 'code_auto' => true, 'auto_code' => Inventory::randomCode()]),
+            'globalFactor' => Inventory::globalFactor((int) $this->user['business_id']),
+            'history' => $product ? Database::all(
+                'SELECT p.id, p.number, p.date, p.supplier, p.voided_at, pi.quantity, pi.unit_cost
+                 FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
+                 WHERE pi.product_id = ? AND p.business_id = ? ORDER BY p.date DESC, p.created_at DESC LIMIT 10',
+                [$product['id'], $this->user['business_id']]) : [],
+        ]);
+    }
+
+    private function saveProduct(?string $id): void
+    {
+        $data = [
+            'id' => $id ?? self::uuid(),
+            'code' => strtoupper(trim((string) ($_POST['code'] ?? ''))),
+            'name' => (string) ($_POST['name'] ?? ''),
+            'unit' => (string) ($_POST['unit'] ?? ''),
+            'factor' => trim((string) ($_POST['factor'] ?? '')) === '' ? null : self::decimal($_POST['factor']),
+            'active' => $id === null || isset($_POST['active']),
+        ];
+        if ($id === null) {
+            // Marcada: el código propuesto (o uno aleatorio si se ocupó). Desmarcada: el escrito, o error.
+            $data['code_auto'] = isset($_POST['code_auto']);
+            if ($data['code_auto']) {
+                $data['code'] = (string) ($_POST['auto_code'] ?? '');
+            }
+        }
+        $result = $this->push('product_upsert', $data);
+        if ($result['status'] !== 'ok') {
+            $this->productForm($id, $result['message'], $data + ['auto_code' => (string) ($_POST['auto_code'] ?? '')]);
+            return;
+        }
+        $p = $result['product'];
+        $this->flash('ok', $id ? "Artículo «{$p['name']}» guardado." : "Artículo «{$p['name']}» creado con el código {$p['code']}. Su stock sube al registrar una compra.");
+        $this->redirect('/inventario');
+    }
+
+    /** Plantilla de Excel vacía para crear artículos en lote. */
+    private function productTemplate(): void
+    {
+        [$fileName, $content] = ProductImport::template(Inventory::globalFactor((int) $this->user['business_id']));
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $fileName . '"');
+        header('Content-Length: ' . strlen($content));
+        header('Cache-Control: private, no-store');
+        echo $content;
+    }
+
+    private function importForm(?string $error = null, ?array $result = null): void
+    {
+        $this->page('product_import', 'Importar artículos', [
+            'error' => $error,
+            'result' => $result,
+            'globalFactor' => Inventory::globalFactor((int) $this->user['business_id']),
+        ]);
+    }
+
+    /**
+     * Crea los artículos de la plantilla rellena, fila por fila con el mismo
+     * cambio que el formulario. Las filas válidas se crean aunque otras fallen;
+     * se muestra cuáles fallaron y por qué.
+     */
+    private function importProducts(): void
+    {
+        $file = $_FILES['file'] ?? null;
+        $status = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+        if ($status === UPLOAD_ERR_NO_FILE) {
+            $this->importForm('Elige el archivo de la plantilla rellena.');
+            return;
+        }
+        if ($status !== UPLOAD_ERR_OK || $file['size'] > ProductImport::MAX_BYTES) {
+            $this->importForm('No se pudo subir el archivo. Debe pesar menos de 2 MB.');
+            return;
+        }
+        try {
+            $rows = ProductImport::rows((string) file_get_contents($file['tmp_name']), (string) $file['name']);
+        } catch (ApiException $e) {
+            $this->importForm($e->getMessage());
+            return;
+        }
+        // Nombres que ya existen: subir dos veces el mismo archivo no duplica artículos.
+        $names = [];
+        foreach (Inventory::products((int) $this->user['business_id']) as $p) {
+            $names[mb_strtolower($p['name'])] = $p['code'];
+        }
+        $created = [];
+        $failed = [];
+        foreach ($rows as $row) {
+            $key = mb_strtolower($row['name']);
+            if ($row['name'] !== '' && isset($names[$key])) {
+                $failed[] = $row + ['message' => "Ya existe un artículo con este nombre (código {$names[$key]})."];
+                continue;
+            }
+            $result = $this->push('product_upsert', ['id' => self::uuid()] + ProductImport::change($row));
+            if ($result['status'] !== 'ok') {
+                $failed[] = $row + ['message' => $result['message']];
+                continue;
+            }
+            $created[] = $result['product'];
+            $names[$key] = $result['product']['code'];
+        }
+        $this->importForm(null, ['created' => $created, 'failed' => $failed, 'file' => (string) $file['name']]);
+    }
+
+    // --------------------------------------------------------------- compras
+
+    private function canSeePurchases(): bool
+    {
+        return $this->can('compras') || $this->can('anular_compras');
+    }
+
+    private function purchases(): void
+    {
+        if (!$this->canSeePurchases()) {
+            $this->forbidden();
+        }
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $rows = Database::all('SELECT * FROM purchases WHERE business_id = ? ORDER BY date DESC, created_at DESC',
+            [$this->user['business_id']]);
+        if ($q !== '') {
+            $rows = array_values(array_filter($rows, fn($r) => self::matches($q, "{$r['number']} {$r['supplier']} {$r['document']}")));
+        }
+        $this->page('purchases', 'Compras', ['purchases' => Inventory::purchasesOut($rows), 'q' => $q]);
+    }
+
+    private function purchaseForm(?string $error = null, ?array $values = null): void
+    {
+        $products = array_map(fn($p) => ['id' => $p['id'], 'code' => $p['code'], 'name' => $p['name'], 'unit' => $p['unit'],
+            'cost' => $p['last_cost'], 'stock' => $p['stock']], Inventory::products((int) $this->user['business_id'], true));
+        $this->page('purchase_form', 'Nueva compra', [
+            'error' => $error,
+            'values' => $values ?? ['date' => date('Y-m-d'), 'supplier' => '', 'document' => '', 'notes' => '',
+                'items_list' => [['product_id' => '', 'description' => '', 'quantity' => 1, 'unit_cost' => '']]],
+            'products' => $products,
+        ]);
+    }
+
+    private function savePurchase(): void
+    {
+        $items = [];
+        foreach ((array) ($_POST['items'] ?? []) as $it) {
+            $productId = (string) ($it['product_id'] ?? '');
+            if ($productId === '' && trim((string) ($it['description'] ?? '')) === '' && trim((string) ($it['unit_cost'] ?? '')) === '') {
+                continue;  // fila vacía
+            }
+            $items[] = ['product_id' => $productId, 'description' => (string) ($it['description'] ?? ''),
+                'quantity' => self::decimal($it['quantity'] ?? ''), 'unit_cost' => self::decimal($it['unit_cost'] ?? '')];
+        }
+        $values = $_POST + ['items_list' => $items ?: [['product_id' => '', 'description' => '', 'quantity' => 1, 'unit_cost' => '']]];
+        if (array_filter($items, fn($i) => $i['product_id'] === '')) {
+            $this->purchaseForm('Elige cada artículo de la lista del inventario. Si es nuevo, créalo primero en Inventario.', $values);
+            return;
+        }
+        $result = $this->push('purchase_add', [
+            'id' => self::uuid(),
+            'date' => (string) ($_POST['date'] ?? ''),
+            'supplier' => (string) ($_POST['supplier'] ?? ''),
+            'document' => (string) ($_POST['document'] ?? ''),
+            'notes' => (string) ($_POST['notes'] ?? ''),
+            'items' => array_map(fn($i) => ['product_id' => $i['product_id'], 'quantity' => $i['quantity'], 'unit_cost' => $i['unit_cost']], $items),
+        ]);
+        if ($result['status'] !== 'ok') {
+            $this->purchaseForm($result['message'], $values);
+            return;
+        }
+        $this->flash('ok', "Compra {$result['purchase']['number']} registrada. El stock y el costo de sus artículos ya están actualizados.");
+        $this->redirect('/compras/' . $result['purchase']['id']);
+    }
+
+    private function purchase(string $id): void
+    {
+        if (!$this->canSeePurchases()) {
+            $this->forbidden();
+        }
+        $row = Database::one('SELECT * FROM purchases WHERE id = ? AND business_id = ?', [$id, $this->user['business_id']]);
+        if ($row === null) {
+            http_response_code(404);
+            $this->page('error', 'Compra no encontrada', ['message' => 'La compra no existe.']);
+            return;
+        }
+        $names = array_column(Database::all('SELECT id, code, name, unit FROM products WHERE business_id = ?',
+            [$this->user['business_id']]), null, 'id');
+        $people = fn($uid) => $uid ? (Database::one('SELECT name FROM users WHERE id = ?', [$uid])['name'] ?? null) : null;
+        $this->page('purchase', 'Compra ' . $row['number'], [
+            'purchase' => Inventory::purchaseOut($row),
+            'names' => $names,
+            'creator' => $people($row['created_by']),
+            'voider' => $people($row['voided_by']),
+            'canVoidPurchase' => $this->can('anular_compras'),
+        ]);
+    }
+
+    private function voidPurchase(string $id): void
+    {
+        $result = $this->push('purchase_void', ['id' => $id, 'reason' => (string) ($_POST['reason'] ?? '')]);
+        $this->flash($result['status'] === 'ok' ? 'ok' : 'error', $result['status'] === 'ok'
+            ? 'Compra anulada: su cantidad salió del stock y el costo volvió al de la compra anterior.'
+            : $result['message']);
+        $this->redirect("/compras/$id");
+    }
+
+    /** Búsqueda simple: todas las palabras, sin mayúsculas ni tildes, en cualquier orden. */
+    private static function matches(string $q, string $text): bool
+    {
+        $norm = fn(string $s) => strtr(mb_strtolower($s), ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
+        $text = $norm($text);
+        foreach (preg_split('/\s+/u', $norm($q), -1, PREG_SPLIT_NO_EMPTY) as $word) {
+            if (!str_contains($text, $word)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // ---------------------------------------------------------------- equipo
 
     private function team(): void
@@ -613,10 +932,18 @@ final class Portal
             }
         }
         $isSelf = $member && (int) $member['id'] === (int) $this->account['id'];
+        $businessId = (int) $this->user['business_id'];
+        $manageAdmins = $this->user['role'] === 'admin' || $this->account['is_superadmin'];
         $this->page('user_form', $member ? 'Editar usuario' : 'Nuevo usuario', [
             'member' => $member,
             'error' => $error,
-            'values' => $values ?? ($member ?? ['name' => '', 'username' => '', 'role' => 'member', 'active' => 1, 'web_access' => 0, 'can_void' => 0, 'reports' => []]),
+            'values' => $values ?? ($member ?? ['name' => '', 'username' => '', 'active' => 1,
+                'role_id' => RoleService::resolve($businessId, 'member')]),
+            'roles' => RoleService::list($businessId),
+            // Solo un administrador asigna el rol Administrador; nadie cambia el suyo.
+            'manageAdmins' => $manageAdmins,
+            'roleLocked' => ($isSelf && !$this->account['is_superadmin'])
+                || ($member && $member['role'] === 'admin' && !$manageAdmins),
             'isSelf' => $isSelf,
             // Cuentas compartidas con otros negocios: nombre y contraseña solo
             // los cambia el superadministrador (o la propia persona).
@@ -633,10 +960,8 @@ final class Portal
                 (string) ($_POST['name'] ?? ''),
                 (string) ($_POST['username'] ?? ''),
                 (string) ($_POST['password'] ?? ''),
-                (string) ($_POST['role'] ?? 'member'),
-                isset($_POST['web_access']),
-                isset($_POST['can_void']),
-                self::postedReports(),
+                (string) ($_POST['role_id'] ?? ''),
+                $this->user,
             );
             $this->flash('ok', "Usuario {$user['username']} creado. Ya puede iniciar sesión en la app"
                 . ($user['web_access'] ? ' y en la web.' : '.'));
@@ -650,14 +975,14 @@ final class Portal
     {
         $isSelf = $id === (int) $this->account['id'];
         $changes = [
-            'role' => (string) ($_POST['role'] ?? 'member'),
             // No te puedes desactivar a ti mismo desde aquí.
             'active' => $isSelf ? true : isset($_POST['active']),
-            'web_access' => isset($_POST['web_access']),
-            'can_void' => isset($_POST['can_void']),
-            'reports' => self::postedReports(),
             'password' => (string) ($_POST['password'] ?? ''),
         ];
+        // Sin rol en el formulario (bloqueado): se conserva el que tiene.
+        if (($_POST['role_id'] ?? '') !== '') {
+            $changes['role_id'] = (string) $_POST['role_id'];
+        }
         if (isset($_POST['name'])) {
             $changes['name'] = (string) $_POST['name'];
         }
@@ -671,7 +996,7 @@ final class Portal
                 : 'Datos del usuario guardados.');
             $this->redirect('/equipo');
         } catch (ApiException $e) {
-            $this->userForm($id, $e->getMessage(), ['id' => $id] + $_POST + ['username' => '', 'active' => 0, 'web_access' => 0, 'can_void' => 0, 'reports' => []]);
+            $this->userForm($id, $e->getMessage(), ['id' => $id] + $_POST + ['username' => '', 'active' => 0, 'role_id' => null]);
         }
     }
 
@@ -688,10 +1013,62 @@ final class Portal
         $this->redirect('/equipo');
     }
 
-    /** Informes marcados en el formulario de usuario. */
-    private static function postedReports(): array
+    // ----------------------------------------------------------------- roles
+
+    private function roles(): void
     {
-        return is_array($_POST['reports'] ?? null) ? array_values($_POST['reports']) : [];
+        $this->page('roles', 'Roles', ['roles' => RoleService::list((int) $this->user['business_id'])]);
+    }
+
+    private function roleForm(?int $id, ?string $error = null, ?array $values = null): void
+    {
+        $role = null;
+        if ($id !== null) {
+            try {
+                $role = RoleService::find((int) $this->user['business_id'], $id);
+            } catch (ApiException) {
+                http_response_code(404);
+                $this->page('error', 'Rol no encontrado', ['message' => 'Ese rol no existe en este negocio.']);
+                return;
+            }
+        }
+        $this->page('role_form', $role ? $role['name'] : 'Nuevo rol', [
+            'role' => $role,
+            'error' => $error,
+            'values' => $values ?? ($role ?? ['name' => '', 'permissions' => Permissions::SELLER]),
+            'catalog' => Permissions::catalog(),
+        ]);
+    }
+
+    private function saveRole(?int $id): void
+    {
+        $name = (string) ($_POST['name'] ?? '');
+        $permissions = is_array($_POST['permissions'] ?? null) ? array_values($_POST['permissions']) : [];
+        try {
+            $role = $id === null
+                ? RoleService::create((int) $this->user['business_id'], $name, $permissions)
+                : RoleService::update((int) $this->user['business_id'], $id, $name, $permissions);
+        } catch (ApiException $e) {
+            $this->roleForm($id, $e->getMessage(), ['name' => $name, 'permissions' => $permissions]);
+            return;
+        }
+        $this->flash('ok', $id === null
+            ? "Rol «{$role['name']}» creado. Ya puedes asignarlo en Equipo."
+            : "Rol «{$role['name']}» guardado. Quienes lo tienen reciben los cambios al sincronizar o recargar.");
+        $this->redirect('/roles');
+    }
+
+    private function deleteRole(int $id): void
+    {
+        try {
+            $role = RoleService::find((int) $this->user['business_id'], $id);
+            RoleService::delete((int) $this->user['business_id'], $id);
+        } catch (ApiException $e) {
+            $this->flash('error', $e->getMessage());
+            $this->redirect($e->status === 404 ? '/roles' : "/roles/$id");
+        }
+        $this->flash('ok', "Rol «{$role['name']}» eliminado.");
+        $this->redirect('/roles');
     }
 
     // ---------------------------------------------------------------- emisor
@@ -708,6 +1085,9 @@ final class Portal
             $data[$f] = trim((string) ($_POST[$f] ?? ''));
         }
         $data['default_tax_rate'] = self::decimal($_POST['default_tax_rate'] ?? '0');
+        if (isset($_POST['sale_factor'])) {
+            $data['sale_factor'] = self::decimal($_POST['sale_factor']);
+        }
         $next = trim((string) ($_POST['next_invoice_number'] ?? ''));
         if ($next !== '' && (int) $next !== (int) $this->issuer['next_invoice_number']) {
             $data['next_invoice_number'] = $next;
@@ -769,7 +1149,7 @@ final class Portal
             return;
         }
         $this->page('business_edit', $b['name'], [
-            'b' => $b, 'members' => UserService::list($id), 'error' => $error,
+            'b' => $b, 'members' => UserService::list($id), 'roles' => RoleService::list($id), 'error' => $error,
         ]);
     }
 
@@ -788,7 +1168,7 @@ final class Portal
     private function addMember(int $id): void
     {
         try {
-            $user = BusinessService::addMemberByUsername($id, (string) ($_POST['username'] ?? ''), (string) ($_POST['role'] ?? 'member'));
+            $user = BusinessService::addMemberByUsername($id, (string) ($_POST['username'] ?? ''), (string) ($_POST['role_id'] ?? 'member'));
         } catch (ApiException $e) {
             $this->businessEdit($id, $e->getMessage());
             return;
@@ -875,11 +1255,11 @@ final class Portal
         return (new SyncService($this->user))->push([['type' => $type, 'data' => $data]])[0];
     }
 
-    /** Número escrito a mano: acepta "1.234,5", "1234,5" y "1234.5". */
+    /** Número escrito a mano: acepta "1.234,5", "1234,5", "1234.5" y "18.500" (puntos de miles). */
     private static function decimal(mixed $value): string
     {
         $s = trim((string) $value);
-        if (str_contains($s, ',')) {
+        if (str_contains($s, ',') || preg_match('/^-?\d{1,3}(\.\d{3})+$/', $s)) {
             $s = str_replace(',', '.', str_replace('.', '', $s));
         }
         return $s;
@@ -980,7 +1360,8 @@ final class Portal
             'user' => $this->user,
             'business' => $this->business,
             'businesses' => $this->businesses,
-            'isAdmin' => $this->isAdmin(),
+            // Permisos del rol actual, para mostrar u ocultar secciones y botones.
+            'can' => fn(string $permission) => $this->can($permission),
             'isSuper' => (bool) ($this->account['is_superadmin'] ?? false),
             'currency' => $this->issuer['currency'] ?? '$',
             'csrf' => $_SESSION['csrf'],
@@ -991,6 +1372,9 @@ final class Portal
                 'invoices', 'invoice', 'invoice_form' => 'facturas',
                 'reports', 'report' => 'informes',
                 'team', 'user_form' => 'equipo',
+                'roles', 'role_form' => 'roles',
+                'inventory', 'product_form', 'product_import' => 'inventario',
+                'purchases', 'purchase_form', 'purchase' => 'compras',
                 'issuer' => 'emisor',
                 'account' => 'cuenta',
                 'businesses', 'business_form', 'business_edit' => 'negocios',

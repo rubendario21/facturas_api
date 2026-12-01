@@ -14,7 +14,8 @@ $plain = fn($n) => $n === '' || $n === null ? '' : rtrim(rtrim(number_format((fl
 
 <?php if ($error): ?><?= View::alert($error) ?><?php endif; ?>
 
-<form method="post" action="<?= $action ?>" class="form" data-invoice-form data-currency="<?= $e($currency) ?>">
+<script type="application/json" id="product-data"><?= json_encode($products, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+<form method="post" action="<?= $action ?>" class="form" data-lines-form="invoice" data-currency="<?= $e($currency) ?>">
   <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
   <div class="columns columns--form">
     <section class="panel panel--pad stack">
@@ -38,13 +39,25 @@ $plain = fn($n) => $n === '' || $n === null ? '' : rtrim(rtrim(number_format((fl
   </div>
 
   <section class="panel">
-    <header class="panel__head"><h2>Conceptos</h2></header>
+    <header class="panel__head"><h2>Conceptos</h2>
+      <?php if ($products): ?><span class="muted small">Elige un artículo del inventario (descuenta stock) o escribe un concepto libre.</span><?php endif; ?></header>
     <table class="table items-table">
       <thead><tr><th>Descripción</th><th class="right">Cantidad</th><th class="right">Precio unitario</th><th class="right">Importe</th><th></th></tr></thead>
       <tbody data-items>
       <?php foreach ($v['items_list'] as $n => $it): ?>
         <tr data-item>
-          <td><input name="items[<?= $n ?>][description]" value="<?= $e($it['description'] ?? '') ?>" aria-label="Descripción" maxlength="500"></td>
+          <td>
+            <div class="combo" data-combo>
+              <div class="combo__field">
+              <input name="items[<?= $n ?>][description]" value="<?= $e($it['description'] ?? '') ?>" aria-label="Descripción" maxlength="500"
+                     placeholder="Busca un artículo o escribe un concepto" autocomplete="off" data-combo-input
+                     role="combobox" aria-expanded="false" aria-autocomplete="list">
+              <input type="hidden" name="items[<?= $n ?>][product_id]" value="<?= $e($it['product_id'] ?? '') ?>" data-product-id>
+              <ul class="combo__list" role="listbox" hidden data-combo-list></ul>
+              </div>
+              <small class="combo__info" data-combo-info></small>
+            </div>
+          </td>
           <td class="right"><input class="num right" name="items[<?= $n ?>][quantity]" value="<?= $e($plain($it['quantity'] ?? 1)) ?>" inputmode="decimal" aria-label="Cantidad" data-qty></td>
           <td class="right"><input class="num right" name="items[<?= $n ?>][unit_price]" value="<?= $e($plain($it['unit_price'] ?? '')) ?>" inputmode="decimal" aria-label="Precio unitario" data-price></td>
           <td class="right num" data-line>—</td>

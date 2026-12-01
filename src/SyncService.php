@@ -39,6 +39,9 @@ final class SyncService
                     'invoice_void' => $this->invoiceVoid($data),
                     'payment_void' => $this->paymentVoid($data),
                     'issuer_update' => $this->issuerUpdate($data),
+                    'product_upsert' => $this->productUpsert($data),
+                    'purchase_add' => $this->purchaseAdd($data),
+                    'purchase_void' => $this->purchaseVoid($data),
                     default => throw new ApiException(422, "Tipo de cambio desconocido: $type"),
                 };
             } catch (ApiException $e) {
@@ -75,6 +78,14 @@ final class SyncService
                 'SELECT * FROM issuer WHERE business_id = ? AND rev > ? AND rev <= ?',
                 [$this->businessId, $cursor, $upto],
             );
+            $products = Database::all(
+                'SELECT * FROM products WHERE business_id = ? AND rev > ? AND rev <= ? ORDER BY rev',
+                [$this->businessId, $cursor, $upto],
+            );
+            $purchases = Inventory::purchasesOut(Database::all(
+                'SELECT * FROM purchases WHERE business_id = ? AND rev > ? AND rev <= ? ORDER BY rev',
+                [$this->businessId, $cursor, $upto],
+            ));
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();
@@ -87,6 +98,8 @@ final class SyncService
             'invoices' => array_map([self::class, 'invoiceOut'], $invoices),
             'payments' => array_map([self::class, 'paymentOut'], $payments),
             'issuer' => $issuer ? self::issuerOut($issuer) : null,
+            'products' => array_map([Inventory::class, 'productOut'], $products),
+            'purchases' => $purchases,
         ];
     }
 
@@ -110,8 +123,15 @@ final class SyncService
             throw new ApiException(422, 'El vencimiento no puede ser anterior a la fecha de emisión.');
         }
         $legacyNumber = isset($d['legacy_number']) ? Validate::text($d['legacy_number'], 'Número', 40) : '';
+        if (!Auth::can($this->user, 'facturas')) {
+            return $this->rejected('Tu rol no tiene permiso para crear o editar facturas.', ['invoice' => $this->invoice($id)]);
+        }
+        $newQuantities = Inventory::quantities(json_decode($fields['items'], true));
+        if (Inventory::missing($this->businessId, array_keys($newQuantities)) !== []) {
+            return $this->rejected('La factura incluye un artículo que no existe en el inventario.', ['invoice' => $this->invoice($id)]);
+        }
 
-        return Database::transaction(function () use ($id, $fields, $legacyNumber) {
+        return Database::transaction(function () use ($id, $fields, $legacyNumber, $newQuantities) {
             $rev = Database::nextRev($this->businessId);
             $row = $this->lockInvoice($id);
 
@@ -119,6 +139,7 @@ final class SyncService
                 if (Database::one('SELECT id FROM invoices WHERE id = ?', [$id])) {
                     throw new ApiException(422, 'Identificador de factura no válido.');
                 }
+                Inventory::applySale($this->businessId, $rev, [], $newQuantities);
                 $number = $this->assignNumber('invoice', $legacyNumber);
                 Database::exec(
                     'INSERT INTO invoices (id, business_id, number, issue_date, due_date, client_name, client_tax_id,
@@ -147,6 +168,7 @@ final class SyncService
                     ['invoice' => self::invoiceOut($row)],
                 );
             }
+            Inventory::applySale($this->businessId, $rev, Inventory::quantities(json_decode($row['items'], true) ?: []), $newQuantities);
             Database::exec(
                 'UPDATE invoices SET issue_date = ?, due_date = ?, client_name = ?, client_tax_id = ?,
                    client_address = ?, client_email = ?, tax_rate = ?, notes = ?, items = ?, rev = ?
@@ -162,6 +184,9 @@ final class SyncService
     private function invoiceDelete(array $d): array
     {
         $id = Validate::uuid($d['id'] ?? null);
+        if (!Auth::can($this->user, 'facturas')) {
+            return $this->rejected('Tu rol no tiene permiso para eliminar facturas.', ['invoice' => $this->invoice($id)]);
+        }
         return Database::transaction(function () use ($id) {
             $rev = Database::nextRev($this->businessId);
             $row = $this->lockInvoice($id);
@@ -179,6 +204,8 @@ final class SyncService
                 );
             }
             Database::exec('UPDATE invoices SET deleted_at = NOW(), rev = ? WHERE id = ?', [$rev, $id]);
+            // Lo vendido vuelve al stock.
+            Inventory::applySale($this->businessId, $rev, Inventory::quantities(json_decode($row['items'], true) ?: []), []);
             return $this->ok(['invoice' => $this->invoice($id)]);
         });
     }
@@ -195,6 +222,13 @@ final class SyncService
         $note = Validate::text($d['note'] ?? '', 'Nota', 255);
         $legacyReceipt = isset($d['legacy_receipt_number'])
             ? Validate::text($d['legacy_receipt_number'], 'Número de recibo', 40) : '';
+        if (!Auth::can($this->user, 'pagos')) {
+            $existing = Database::one('SELECT * FROM payments WHERE id = ? AND business_id = ?', [$id, $this->businessId]);
+            return $this->rejected('Tu rol no tiene permiso para registrar pagos.', [
+                'payment' => $existing ? self::paymentOut($existing) : null,
+                'invoice' => $this->invoice($invoiceId),
+            ]);
+        }
 
         return Database::transaction(function () use ($id, $invoiceId, $cents, $date, $method, $note, $legacyReceipt) {
             $rev = Database::nextRev($this->businessId);
@@ -247,9 +281,9 @@ final class SyncService
     private function paymentDelete(array $d): array
     {
         $id = Validate::uuid($d['id'] ?? null);
-        if ($this->user['role'] !== 'admin') {
+        if (!Auth::can($this->user, 'eliminar_pagos')) {
             $row = Database::one('SELECT * FROM payments WHERE id = ? AND business_id = ?', [$id, $this->businessId]);
-            return $this->rejected('Solo un administrador puede eliminar pagos.', [
+            return $this->rejected('Tu rol no tiene permiso para eliminar pagos.', [
                 'payment' => $row ? self::paymentOut($row) : null,
                 'invoice' => $row ? $this->invoice($row['invoice_id']) : null,
             ]);
@@ -285,9 +319,9 @@ final class SyncService
     {
         $id = Validate::uuid($d['id'] ?? null);
         $reason = self::reason($d['reason'] ?? null);
-        if (empty($this->user['can_void'])) {
+        if (!Auth::can($this->user, 'anular')) {
             $row = Database::one('SELECT * FROM invoices WHERE id = ? AND business_id = ?', [$id, $this->businessId]);
-            return $this->rejected('No tienes permiso para anular facturas. Pídeselo a un administrador.',
+            return $this->rejected('Tu rol no tiene permiso para anular facturas. Pídeselo a un administrador.',
                 ['invoice' => $row ? self::invoiceOut($row) : null]);
         }
         return Database::transaction(function () use ($id, $reason) {
@@ -303,6 +337,8 @@ final class SyncService
                      WHERE id = ?',
                     [$reason, $this->user['id'], $rev, $id],
                 );
+                // Lo vendido vuelve al stock.
+                Inventory::applySale($this->businessId, $rev, Inventory::quantities(json_decode($row['items'], true) ?: []), []);
                 $paymentReason = mb_substr("Anulación de la factura {$row['number']}: $reason", 0, 255);
                 Database::exec(
                     'UPDATE payments SET voided_at = NOW(), void_reason = ?, voided_by = ?, rev = ?
@@ -320,8 +356,8 @@ final class SyncService
         $id = Validate::uuid($d['id'] ?? null);
         $reason = self::reason($d['reason'] ?? null);
         $row = Database::one('SELECT * FROM payments WHERE id = ? AND business_id = ?', [$id, $this->businessId]);
-        if (empty($this->user['can_void'])) {
-            return $this->rejected('No tienes permiso para anular pagos. Pídeselo a un administrador.', [
+        if (!Auth::can($this->user, 'anular')) {
+            return $this->rejected('Tu rol no tiene permiso para anular pagos. Pídeselo a un administrador.', [
                 'payment' => $row ? self::paymentOut($row) : null,
                 'invoice' => $row ? $this->invoice($row['invoice_id']) : null,
             ]);
@@ -356,12 +392,153 @@ final class SyncService
         return $reason;
     }
 
+    // -------------------------------------------------------------- inventario
+
+    /**
+     * Crea o edita un artículo: código, nombre, unidad, factor propio (o null
+     * para el global) y activo. El stock y el costo solo los cambian las
+     * compras y las ventas.
+     *
+     * Código al crear: con `code_auto` false es el escrito a mano y se rechaza
+     * si no es válido o ya existe; si no (o sin el campo, como en versiones
+     * anteriores de la app), el pedido si está libre o uno aleatorio. Al
+     * editar, un `code` distinto del actual se valida como uno manual; sin
+     * `code` se conserva.
+     */
+    private function productUpsert(array $d): array
+    {
+        $id = Validate::uuid($d['id'] ?? null);
+        $current = Database::one('SELECT * FROM products WHERE id = ? AND business_id = ?', [$id, $this->businessId]);
+        // Con el artículo actual, para que la app deshaga la edición rechazada.
+        $reject = fn(string $message) => $this->rejected($message, ['product' => $current ? Inventory::productOut($current) : null]);
+        if (!Auth::can($this->user, 'articulos')) {
+            return $reject('Tu rol no tiene permiso para crear o editar artículos.');
+        }
+        $name = Validate::text($d['name'] ?? '', 'El nombre del artículo', 150, true);
+        $unit = Validate::text(($d['unit'] ?? '') === '' ? Inventory::DEFAULT_UNIT : $d['unit'], 'La unidad de medida', 20);
+        $factor = Validate::factor($d['factor'] ?? null, 'Factor del artículo', true);
+        $active = !array_key_exists('active', $d) || (bool) $d['active'];
+        $manual = $current === null
+            ? array_key_exists('code_auto', $d) && !$d['code_auto']
+            : array_key_exists('code', $d) && (!is_scalar($d['code']) || strtoupper(trim((string) $d['code'])) !== $current['code']);
+        $code = null;
+        if ($manual) {
+            try {
+                $code = Inventory::manualCode($this->businessId, $d['code'] ?? '', $id);
+            } catch (ApiException $e) {
+                return $reject($e->getMessage());
+            }
+        }
+
+        return Database::transaction(function () use ($id, $d, $code, $name, $unit, $factor, $active) {
+            $rev = Database::nextRev($this->businessId);
+            $row = Database::one('SELECT * FROM products WHERE id = ? FOR UPDATE', [$id]);
+            if ($row !== null && (int) $row['business_id'] !== $this->businessId) {
+                throw new ApiException(422, 'Identificador de artículo no válido.');
+            }
+            if ($row === null) {
+                $code ??= Inventory::freeCode($this->businessId, (string) ($d['code'] ?? ''));
+                Database::exec(
+                    'INSERT INTO products (id, business_id, code, name, unit, factor, active, created_by, rev)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$id, $this->businessId, $code, $name, mb_strtoupper($unit), $factor, $active ? 1 : 0, $this->user['id'], $rev],
+                );
+            } else {
+                Database::exec('UPDATE products SET code = ?, name = ?, unit = ?, factor = ?, active = ?, rev = ? WHERE id = ?',
+                    [$code ?? $row['code'], $name, mb_strtoupper($unit), $factor, $active ? 1 : 0, $rev, $id]);
+            }
+            return $this->ok(['product' => Inventory::productOut(Database::one('SELECT * FROM products WHERE id = ?', [$id]))]);
+        });
+    }
+
+    /** Registra una compra: suma el stock de sus artículos y fija su costo. */
+    private function purchaseAdd(array $d): array
+    {
+        $id = Validate::uuid($d['id'] ?? null);
+        if (!Auth::can($this->user, 'compras')) {
+            $row = Database::one('SELECT * FROM purchases WHERE id = ? AND business_id = ?', [$id, $this->businessId]);
+            return $this->rejected('Tu rol no tiene permiso para registrar compras.',
+                ['purchase' => $row ? Inventory::purchaseOut($row) : null]);
+        }
+        $date = Validate::date($d['date'] ?? null, 'Fecha de la compra');
+        $supplier = Validate::text($d['supplier'] ?? '', 'Proveedor', 150);
+        $document = Validate::text($d['document'] ?? '', 'Número de documento del proveedor', 60);
+        $notes = Validate::text($d['notes'] ?? '', 'Observaciones', 5000);
+        $items = Validate::purchaseItems($d['items'] ?? null);
+        if (Inventory::missing($this->businessId, array_column($items, 'product_id')) !== []) {
+            return $this->rejected('La compra incluye un artículo que no existe en el inventario.', ['purchase' => null]);
+        }
+
+        return Database::transaction(function () use ($id, $date, $supplier, $document, $notes, $items) {
+            $rev = Database::nextRev($this->businessId);
+            // Reenvío de la misma compra (p. ej. se cortó la conexión): ya aplicada.
+            $existing = Database::one('SELECT * FROM purchases WHERE id = ?', [$id]);
+            if ($existing !== null) {
+                if ((int) $existing['business_id'] !== $this->businessId) {
+                    throw new ApiException(422, 'Identificador de compra no válido.');
+                }
+                return $this->ok(['purchase' => Inventory::purchaseOut($existing)]);
+            }
+            $number = $this->assignNumber('purchase', '');
+            Database::exec(
+                'INSERT INTO purchases (id, business_id, number, date, supplier, document, notes, created_by, rev)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$id, $this->businessId, $number, $date, $supplier, $document, $notes, $this->user['id'], $rev],
+            );
+            foreach ($items as $position => $item) {
+                Database::exec(
+                    'INSERT INTO purchase_items (purchase_id, product_id, quantity, unit_cost, position) VALUES (?, ?, ?, ?, ?)',
+                    [$id, $item['product_id'], $item['quantity'], $item['unit_cost'], $position],
+                );
+                Inventory::addStock($this->businessId, $rev, $item['product_id'], $item['quantity']);
+            }
+            foreach (array_unique(array_column($items, 'product_id')) as $productId) {
+                Inventory::refreshCost($this->businessId, $rev, $productId);
+            }
+            return $this->ok(['purchase' => Inventory::purchaseOut(Database::one('SELECT * FROM purchases WHERE id = ?', [$id]))]);
+        });
+    }
+
+    /**
+     * Anula una compra: su cantidad sale del stock (puede quedar en negativo
+     * si ya se vendió) y el costo vuelve al de la compra vigente anterior.
+     */
+    private function purchaseVoid(array $d): array
+    {
+        $id = Validate::uuid($d['id'] ?? null);
+        $reason = self::reason($d['reason'] ?? null);
+        $row = Database::one('SELECT * FROM purchases WHERE id = ? AND business_id = ?', [$id, $this->businessId]);
+        if (!Auth::can($this->user, 'anular_compras')) {
+            return $this->rejected('Tu rol no tiene permiso para anular compras. Pídeselo a un administrador.',
+                ['purchase' => $row ? Inventory::purchaseOut($row) : null]);
+        }
+        if ($row === null) {
+            return $this->rejected('La compra no existe.', ['purchase' => null]);
+        }
+        return Database::transaction(function () use ($id, $reason) {
+            $rev = Database::nextRev($this->businessId);
+            $current = Database::one('SELECT * FROM purchases WHERE id = ? FOR UPDATE', [$id]);
+            if ($current['voided_at'] === null) {
+                Database::exec('UPDATE purchases SET voided_at = NOW(), void_reason = ?, voided_by = ?, rev = ? WHERE id = ?',
+                    [$reason, $this->user['id'], $rev, $id]);
+                $items = Database::all('SELECT * FROM purchase_items WHERE purchase_id = ?', [$id]);
+                foreach ($items as $item) {
+                    Inventory::addStock($this->businessId, $rev, $item['product_id'], -(float) $item['quantity']);
+                }
+                foreach (array_unique(array_column($items, 'product_id')) as $productId) {
+                    Inventory::refreshCost($this->businessId, $rev, $productId);
+                }
+            }
+            return $this->ok(['purchase' => Inventory::purchaseOut(Database::one('SELECT * FROM purchases WHERE id = ?', [$id]))]);
+        });
+    }
+
     // ------------------------------------------------------------------ emisor
 
     private function issuerUpdate(array $d): array
     {
-        if ($this->user['role'] !== 'admin') {
-            return $this->rejected('Solo un administrador puede cambiar los datos del emisor.',
+        if (!Auth::can($this->user, 'emisor')) {
+            return $this->rejected('Tu rol no tiene permiso para cambiar los datos del emisor.',
                 ['issuer' => $this->issuer()]);
         }
         $fields = [];
@@ -377,6 +554,9 @@ final class SyncService
         }
         if (array_key_exists('default_tax_rate', $d)) {
             $fields['default_tax_rate'] = Validate::number($d['default_tax_rate'], 'IVA por defecto', 0, 100);
+        }
+        if (array_key_exists('sale_factor', $d)) {
+            $fields['sale_factor'] = Validate::factor($d['sale_factor'], 'Factor de venta', false);
         }
         if (array_key_exists('next_invoice_number', $d)) {
             $fields['next_invoice_number'] = (int) Validate::number($d['next_invoice_number'], 'Próximo número', 1, 99999999);
@@ -428,7 +608,7 @@ final class SyncService
 
     private function invoice(string $id): ?array
     {
-        $row = Database::one('SELECT * FROM invoices WHERE id = ?', [$id]);
+        $row = Database::one('SELECT * FROM invoices WHERE id = ? AND business_id = ?', [$id, $this->businessId]);
         return $row ? self::invoiceOut($row) : null;
     }
 
@@ -492,9 +672,11 @@ final class SyncService
     private function assignNumber(string $kind, string $legacy): string
     {
         $issuer = Database::one('SELECT * FROM issuer WHERE business_id = ? FOR UPDATE', [$this->businessId]);
-        [$table, $column, $counter, $prefix] = $kind === 'invoice'
-            ? ['invoices', 'number', 'next_invoice_number', $issuer['invoice_prefix']]
-            : ['payments', 'receipt_number', 'next_receipt_number', 'RC-'];
+        [$table, $column, $counter, $prefix] = match ($kind) {
+            'invoice' => ['invoices', 'number', 'next_invoice_number', $issuer['invoice_prefix']],
+            'purchase' => ['purchases', 'number', 'next_purchase_number', 'CP-'],
+            default => ['payments', 'receipt_number', 'next_receipt_number', 'RC-'],
+        };
         $used = fn(string $n) => Database::one(
             "SELECT 1 FROM $table WHERE business_id = ? AND $column = ?",
             [$this->businessId, $n],
@@ -588,6 +770,7 @@ final class SyncService
             'next_invoice_number' => (int) $r['next_invoice_number'],
             'default_tax_rate' => (float) $r['default_tax_rate'],
             'currency' => $r['currency'],
+            'sale_factor' => (float) $r['sale_factor'],
             'logo' => $r['logo'] !== null ? base64_encode($r['logo']) : null,
             'rev' => (int) $r['rev'],
         ];

@@ -1,13 +1,8 @@
 <?php use App\Portal\View; ?>
 <main class="login">
   <aside class="login__cover">
-    <span class="login__brand">
-      <span class="brand__mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><path class="brand__check" d="M9 11l2 2 4-4"/></svg>
-    </span>
-      Facturas
-    </span>
-    <p class="login__claim">Factura, registra pagos y revisa lo que te deben desde el navegador.</p>
+    <img class="login__logo" src="<?= View::asset('brand/logo_on_dark.png') ?>" alt="Vendora">
+    <p class="login__claim">Factura, controla tu inventario y revisa lo que te deben desde el navegador.</p>
   </aside>
   <div class="login__panel">
     <h1>Inicia sesión</h1>

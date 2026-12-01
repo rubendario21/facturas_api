@@ -9,8 +9,9 @@ namespace App;
  * y otro renovable.
  *
  * Un "contexto" es la fila del usuario más el negocio en el que trabaja ahora
- * (business_id, business_name) y su rol en él (role). El resto de la API usa
- * siempre el contexto, así que las reglas se aplican negocio a negocio.
+ * (business_id, business_name), su rol en él y los permisos de ese rol
+ * (permissions; ver Permissions y RoleService). El resto de la API usa siempre
+ * el contexto, así que las reglas se aplican negocio a negocio.
  */
 final class Auth
 {
@@ -18,28 +19,49 @@ final class Auth
     public static function context(array $user, int $businessId): ?array
     {
         $row = Database::one(
-            'SELECT b.id, b.name, b.active AS business_active, m.role, m.active AS member_active, m.web_access, m.can_void, m.reports
+            'SELECT b.id, b.name, b.active AS business_active, m.active AS member_active,
+                    r.id AS role_id, r.name AS role_name, r.is_admin, r.permissions
              FROM businesses b
              LEFT JOIN memberships m ON m.business_id = b.id AND m.user_id = ?
+             LEFT JOIN roles r ON r.id = m.role_id
              WHERE b.id = ?',
             [$user['id'], $businessId],
         );
         if ($row === null || !$row['business_active']) {
             return null;
         }
-        if ($row['role'] === null || !$row['member_active']) {
+        if ($row['role_id'] === null || !$row['member_active']) {
             return null;
         }
         return array_merge($user, [
             'business_id' => (int) $row['id'],
             'business_name' => $row['name'],
-            'role' => $row['role'],
-            // Los administradores siempre pueden usar el portal web.
-            'web_access' => $row['role'] === 'admin' || (bool) $row['web_access'],
-            // Y siempre pueden anular facturas y pagos.
-            'can_void' => $row['role'] === 'admin' || (bool) $row['can_void'],
-            'reports' => ReportService::keysFor($row['role'], $row['reports']),
-        ]);
+        ], self::rolePart((int) $row['role_id'], $row['role_name'], (bool) $row['is_admin'], $row['permissions']));
+    }
+
+    /**
+     * Rol y permisos de un contexto. Además de la lista de permisos se calculan
+     * los campos de antes de los roles (role, web_access, can_void, reports),
+     * que siguen usando el portal y las versiones anteriores de la app.
+     */
+    public static function rolePart(?int $roleId, string $roleName, bool $isAdmin, ?string $stored): array
+    {
+        $permissions = RoleService::permissionsOf($isAdmin, $stored);
+        return [
+            'role' => $isAdmin ? 'admin' : 'member',
+            'role_id' => $roleId,
+            'role_name' => $roleName,
+            'permissions' => $permissions,
+            'web_access' => in_array('web', $permissions, true),
+            'can_void' => in_array('anular', $permissions, true),
+            'reports' => Permissions::reportKeys($permissions),
+        ];
+    }
+
+    /** ¿Tiene el contexto este permiso en su negocio? */
+    public static function can(?array $ctx, string $permission): bool
+    {
+        return $ctx !== null && in_array($permission, $ctx['permissions'] ?? [], true);
     }
 
     /** Negocios activos en los que el usuario es miembro activo. */
@@ -48,9 +70,11 @@ final class Auth
         return array_map(fn($r) => [
             'id' => (int) $r['id'],
             'name' => $r['name'],
-            'role' => $r['role'],
+            'role' => $r['is_admin'] ? 'admin' : 'member',
+            'role_name' => $r['role_name'],
         ], Database::all(
-            'SELECT b.id, b.name, m.role FROM memberships m JOIN businesses b ON b.id = m.business_id
+            'SELECT b.id, b.name, r.is_admin, r.name AS role_name
+             FROM memberships m JOIN businesses b ON b.id = m.business_id JOIN roles r ON r.id = m.role_id
              WHERE m.user_id = ? AND m.active = 1 AND b.active = 1 ORDER BY b.name',
             [$userId],
         ));
@@ -117,11 +141,11 @@ final class Auth
         return self::userFromToken($request->bearerToken(), 'access');
     }
 
-    public static function requireAdmin(Request $request): array
+    public static function requirePermission(Request $request, string $permission): array
     {
         $ctx = self::requireUser($request);
-        if ($ctx['role'] !== 'admin') {
-            throw new ApiException(403, 'Solo un administrador puede hacer esto.');
+        if (!self::can($ctx, $permission)) {
+            throw new ApiException(403, 'Tu rol no tiene permiso para esto: ' . Permissions::label($permission) . '.');
         }
         return $ctx;
     }
@@ -143,6 +167,9 @@ final class Auth
             'name' => $user['name'],
             'username' => $user['username'],
             'role' => $user['role'] ?? 'member',
+            'role_id' => isset($user['role_id']) ? (int) $user['role_id'] : null,
+            'role_name' => $user['role_name'] ?? null,
+            'permissions' => $user['permissions'] ?? [],
             'active' => (bool) $user['active'],
             'is_superadmin' => (bool) ($user['is_superadmin'] ?? false),
             'web_access' => (bool) ($user['web_access'] ?? false),

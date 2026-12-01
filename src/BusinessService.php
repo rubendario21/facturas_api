@@ -47,6 +47,7 @@ final class BusinessService
             $id = (int) Database::pdo()->lastInsertId();
             Database::exec('INSERT INTO issuer (business_id, name, rev) VALUES (?, ?, ?)',
                 [$id, $name, Database::nextRev($id)]);
+            RoleService::createDefaults($id);
             if ($includeCreator) {
                 self::addMember($id, (int) $creator['id'], 'admin');
             }
@@ -92,8 +93,12 @@ final class BusinessService
             $invoices = (int) Database::one('SELECT COUNT(*) AS n FROM invoices WHERE business_id = ?', [$id])['n'];
             Database::exec('DELETE FROM payments WHERE business_id = ?', [$id]);
             Database::exec('DELETE FROM invoices WHERE business_id = ?', [$id]);
+            Database::exec('DELETE pi FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id WHERE p.business_id = ?', [$id]);
+            Database::exec('DELETE FROM purchases WHERE business_id = ?', [$id]);
+            Database::exec('DELETE FROM products WHERE business_id = ?', [$id]);
             Database::exec('DELETE FROM issuer WHERE business_id = ?', [$id]);
             Database::exec('DELETE FROM memberships WHERE business_id = ?', [$id]);
+            Database::exec('DELETE FROM roles WHERE business_id = ?', [$id]);
             Database::exec('UPDATE users SET last_business_id = NULL WHERE last_business_id = ?', [$id]);
             $accounts = 0;
             foreach ($members as $userId) {
@@ -121,20 +126,17 @@ final class BusinessService
         return true;
     }
 
-    /** Añade (o reactiva) a un usuario existente en un negocio. */
-    public static function addMember(int $businessId, int $userId, string $role): void
+    /** Añade (o reactiva) a un usuario existente en un negocio con un rol (id, 'admin' o 'member'). */
+    public static function addMember(int $businessId, int $userId, mixed $role): void
     {
-        if (!in_array($role, ['admin', 'member'], true)) {
-            throw new ApiException(422, 'Rol no válido (admin o member).');
-        }
         Database::exec(
-            'INSERT INTO memberships (user_id, business_id, role) VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE role = VALUES(role), active = 1',
-            [$userId, $businessId, $role],
+            'INSERT INTO memberships (user_id, business_id, role_id) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE role_id = VALUES(role_id), active = 1',
+            [$userId, $businessId, RoleService::resolve($businessId, $role)],
         );
     }
 
-    public static function addMemberByUsername(int $businessId, string $username, string $role): array
+    public static function addMemberByUsername(int $businessId, string $username, mixed $role): array
     {
         self::find($businessId);
         $user = Database::one('SELECT * FROM users WHERE username = ?', [trim($username)]);

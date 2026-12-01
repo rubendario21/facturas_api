@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Varios negocios: superadministrador, clientes aislados, cambio de negocio,
- * acceso web por persona y facturación desde la web. Base de datos VACÍA:
+ * acceso web según el rol y facturación desde la web. Base de datos VACÍA:
  *
  *   php tests/multi_business_test.php http://127.0.0.1:8080
  */
@@ -125,16 +125,40 @@ check('el admin de un cliente no puede cambiar la contraseña del superadmin', $
 [$st] = api('POST', '/auth/login', ['username' => 'ruben', 'password' => 'secreto1']);
 check('la contraseña del superadmin sigue intacta', $st === 200);
 
-echo "Acceso web por persona\n";
+echo "Acceso web según el rol\n";
 $adminA = new Browser($base);
 [$st, , $loc] = $adminA->login('adminA', 'claveA1');
 check('el admin del cliente entra a la web', $st === 302, [$st, $loc]);
 [, $html] = $adminA->go('GET', '/admin/negocios');
 check('el admin del cliente no ve la sección Negocios', !str_contains($html, 'Nuevo negocio'), $html);
+[$st, $html] = $adminA->go('GET', '/admin/roles');
+check('ve la sección Roles con Administrador y Vendedor', $st === 200 && str_contains($html, 'Administrador') && str_contains($html, 'Vendedor'), $html);
+/** Id de un rol del negocio actual, buscado por su nombre en la lista. */
+$roleId = function (Browser $who, string $name): int {
+    [, $html] = $who->go('GET', '/admin/roles');
+    return preg_match('#/admin/roles/(\d+)">' . preg_quote($name, '#') . '<#', $html, $m) ? (int) $m[1] : 0;
+};
+/** Guarda un rol desde la web (nuevo si no existe) con estos permisos. */
+$saveRole = function (string $name, array $permissions) use ($adminA, $roleId): void {
+    $id = $roleId($adminA, $name);
+    $path = $id ? "/admin/roles/$id" : '/admin/roles/nuevo';
+    $adminA->go('GET', $path);
+    $adminA->go('POST', $path, ['name' => $name, 'permissions' => $permissions]);
+};
+[, $form] = $adminA->go('GET', '/admin/roles/nuevo');
+check('el formulario de rol ofrece cada permiso, también anular y los 9 informes', str_contains($form, 'value="anular"')
+    && substr_count($form, 'value="informe:') === 9, $form);
+$saveRole('Vendedor web', ['facturas', 'pagos', 'inventario', 'web']);
+$webRole = $roleId($adminA, 'Vendedor web');
+check('crea un rol desde la web', $webRole > 0);
+[$st, $html] = $adminA->go('GET', '/admin/roles/' . $roleId($adminA, 'Administrador'));
+check('el rol Administrador se ve pero no se edita', $st === 200 && str_contains($html, 'No se puede modificar') && !str_contains($html, 'Guardar cambios'), $html);
 $adminA->go('GET', '/admin/equipo/nuevo');
-$adminA->go('POST', '/admin/equipo/nuevo', ['name' => 'Web A', 'username' => 'webA', 'password' => 'claveW1', 'role' => 'member', 'web_access' => '1']);
+$adminA->go('POST', '/admin/equipo/nuevo', ['name' => 'Web A', 'username' => 'webA', 'password' => 'claveW1', 'role_id' => $webRole]);
 $adminA->go('GET', '/admin/equipo/nuevo');
-$adminA->go('POST', '/admin/equipo/nuevo', ['name' => 'App A', 'username' => 'appA', 'password' => 'claveP1', 'role' => 'member']);
+$adminA->go('POST', '/admin/equipo/nuevo', ['name' => 'App A', 'username' => 'appA', 'password' => 'claveP1', 'role_id' => $roleId($adminA, 'Vendedor')]);
+[, $team] = $adminA->go('GET', '/admin/equipo');
+check('el equipo muestra el rol de cada persona', str_contains($team, 'Vendedor web') && str_contains($team, 'App y web'), $team);
 [, $html] = (new Browser($base))->login('appA', 'claveP1');
 check('un miembro sin acceso web no entra en la web', str_contains($html, 'no tiene acceso web'), $html);
 [$st] = api('POST', '/auth/login', ['username' => 'appA', 'password' => 'claveP1']);
@@ -173,18 +197,10 @@ check('un miembro no puede anular pagos desde la web (403)', $st === 403);
 check('ni anular facturas (403)', $st === 403);
 [, $html] = $web->go('GET', "/admin/facturas/$webInvoice");
 check('sin permiso no se ofrece anular', !str_contains($html, 'void-form'), $html);
-$grant = function (bool $can) use ($adminA): void {
-    [, $team] = $adminA->go('GET', '/admin/equipo');
-    preg_match('#/admin/equipo/(\d+)">Web A#', $team, $u);
-    $adminA->go('GET', '/admin/equipo/' . ($u[1] ?? '0'));
-    $adminA->go('POST', '/admin/equipo/' . ($u[1] ?? '0'),
-        ['role' => 'member', 'web_access' => '1', 'active' => '1'] + ($can ? ['can_void' => '1'] : []));
-};
-[, $form] = $adminA->go('GET', '/admin/equipo/nuevo');
-check('el formulario de usuario tiene el check de anular', str_contains($form, 'name="can_void"'), $form);
+$grant = fn(bool $can) => $saveRole('Vendedor web', array_merge(['facturas', 'pagos', 'inventario', 'web'], $can ? ['anular'] : []));
 $grant(true);
-[, $team] = $adminA->go('GET', '/admin/equipo');
-check('el equipo muestra quién puede anular', str_contains($team, 'Puede anular'), $team);
+[, $html] = $adminA->go('GET', '/admin/roles');
+check('la lista de roles resume sus permisos', str_contains($html, 'Anular facturas y pagos'), $html);
 [, $html] = $web->go('GET', "/admin/facturas/$webInvoice");
 check('con permiso se ofrece anular', str_contains($html, 'void-form'), $html);
 [$st] = $web->go('POST', '/admin/pagos/' . ($pm[1] ?? '') . '/anular', ['invoice_id' => $webInvoice, 'reason' => 'Cobrado por error']);
@@ -201,15 +217,11 @@ check('sin informes no aparece la sección', !str_contains($html, '/admin/inform
 check('ni se puede abrir la lista (403)', $st === 403);
 [$st] = $web->go('GET', '/admin/informes/cartera');
 check('ni un informe (403)', $st === 403);
-[, $team] = $adminA->go('GET', '/admin/equipo');
-preg_match('#/admin/equipo/(\d+)">Web A#', $team, $u);
-[, $form] = $adminA->go('GET', '/admin/equipo/' . ($u[1] ?? '0'));
-check('el formulario ofrece los 9 informes', substr_count($form, 'name="reports[]"') === 9, $form);
-$adminA->go('POST', '/admin/equipo/' . ($u[1] ?? '0'), ['role' => 'member', 'web_access' => '1', 'active' => '1', 'reports' => ['cartera', 'deudores']]);
-[, $team] = $adminA->go('GET', '/admin/equipo');
-check('el equipo muestra cuántos informes ve', str_contains($team, '2 informes'), $team);
-[, $form] = $adminA->go('GET', '/admin/equipo/' . ($u[1] ?? '0'));
-check('el formulario recuerda los marcados', substr_count($form, 'data-report checked') === 2, $form);
+$saveRole('Vendedor web', ['facturas', 'pagos', 'inventario', 'web', 'informe:cartera', 'informe:deudores']);
+[, $html] = $adminA->go('GET', '/admin/roles');
+check('la lista de roles muestra cuántos informes ve', str_contains($html, '2 informes'), $html);
+[, $form] = $adminA->go('GET', '/admin/roles/' . $webRole);
+check('el formulario de rol recuerda los marcados', substr_count($form, 'checked') === 6, $form);
 [$st, $html] = $web->go('GET', '/admin/informes');
 check('ve solo los informes permitidos', $st === 200 && substr_count($html, 'class="report-card"') === 2 && str_contains($html, '/admin/informes/cartera'), [$st, $html]);
 [$st] = $web->go('GET', '/admin/informes/cartera');
@@ -227,7 +239,7 @@ check('el superadmin entra en la web a un negocio del que no es miembro', str_co
 $aId = $ids['Cliente A'];
 echo "Quitar personas del negocio\n";
 $adminA->go('GET', '/admin/equipo/nuevo');
-$adminA->go('POST', '/admin/equipo/nuevo', ['name' => 'Temp A', 'username' => 'tempA', 'password' => 'claveT1', 'role' => 'member', 'web_access' => '1']);
+$adminA->go('POST', '/admin/equipo/nuevo', ['name' => 'Temp A', 'username' => 'tempA', 'password' => 'claveT1', 'role_id' => $webRole]);
 $temp = new Browser($base);
 [$st] = $temp->login('tempA', 'claveT1');
 check('la persona entra a la web', $st === 302);
@@ -259,7 +271,7 @@ check('en su propia ficha no se ofrece', !str_contains($form, '/quitar"'), $form
 check('nadie se quita a sí mismo', $st === 302 && str_contains($form, 'No puedes quitarte'), $form);
 
 $super->go('GET', "/admin/negocios/$aId");
-$super->go('POST', "/admin/negocios/$aId/miembros", ['username' => 'ruben', 'role' => 'admin']);
+$super->go('POST', "/admin/negocios/$aId/miembros", ['username' => 'ruben', 'role_id' => 'admin']);
 [$st, $me] = api('POST', '/auth/login', ['username' => 'ruben', 'password' => 'secreto1']);
 $rubenId = (int) ($me['user']['id'] ?? 0);
 [, $form] = $adminA->go('GET', "/admin/equipo/$rubenId");
@@ -317,7 +329,7 @@ api('POST', '/sync', ['cursor' => 0, 'changes' => [
 ]], $solo['access_token'] ?? '');
 $adminA->go('GET', '/admin/resumen');
 $super->go('GET', "/admin/negocios/$delId");
-$super->go('POST', "/admin/negocios/$delId/miembros", ['username' => 'adminA', 'role' => 'member']);
+$super->go('POST', "/admin/negocios/$delId/miembros", ['username' => 'adminA', 'role_id' => 'member']);
 [, $form] = $super->go('GET', "/admin/negocios/$delId");
 check('la ficha ofrece descargar y eliminar', str_contains($form, "/negocios/$delId/copia") && str_contains($form, "/negocios/$delId/eliminar"), $form);
 [$st] = $adminA->go('POST', "/admin/negocios/$delId/eliminar", ['confirm_name' => 'Negocio a borrar']);

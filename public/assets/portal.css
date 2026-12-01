@@ -1,9 +1,12 @@
 /* Portal de administración — misma identidad que la app ("libro de cobros"). */
 
 :root {
-  --ink: #2E3A8C;
-  --ink-soft: #E8EAF8;
+  /* Colores de la marca Vendora (los del logo). */
+  --ink: #0B2C6E;
+  --ink-soft: #E2E9F8;
   --on-ink: #FFFFFF;
+  --accent: #F25C05;
+  --accent-2: #FEB501;
   --paper: #F3F4F8;
   --surface: #FFFFFF;
   --surface-2: #F8F9FC;
@@ -15,10 +18,10 @@
   --pending: #A66C14;
   --overdue: #BD3C28;
   --bar-overdue: #C2412D;
-  --bar-current: #5B69C7;
+  --bar-current: #3F64C8;
   /* La barra lateral es la tapa del libro: oscura en los dos temas. */
-  --cover: #1C2463;
-  --cover-text: #C8CDEC;
+  --cover: #0A1F4E;
+  --cover-text: #C5D0EE;
   --cover-line: rgb(255 255 255 / 0.14);
   --cover-hover: rgb(255 255 255 / 0.08);
   --cover-active: rgb(255 255 255 / 0.15);
@@ -30,9 +33,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ink: #AEB8F5;
-    --ink-soft: #272E63;
-    --on-ink: #151C55;
+    --ink: #A9C0F7;
+    --ink-soft: #17336F;
+    --on-ink: #02225B;
+    --accent: #FF8A3D;
     --paper: #11131B;
     --surface: #191C27;
     --surface-2: #1F2230;
@@ -44,17 +48,18 @@
     --pending: #E0A84A;
     --overdue: #F07A64;
     --bar-overdue: #E2604A;
-    --bar-current: #7C89E6;
-    --cover: #141943;
-    --cover-text: #B9BFE4;
+    --bar-current: #7FA0EE;
+    --cover: #091634;
+    --cover-text: #B7C3E6;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --ink: #AEB8F5;
-  --ink-soft: #272E63;
-  --on-ink: #151C55;
+  --ink: #A9C0F7;
+  --ink-soft: #17336F;
+  --on-ink: #02225B;
+  --accent: #FF8A3D;
   --paper: #11131B;
   --surface: #191C27;
   --surface-2: #1F2230;
@@ -66,9 +71,9 @@
   --pending: #E0A84A;
   --overdue: #F07A64;
   --bar-overdue: #E2604A;
-  --bar-current: #7C89E6;
-  --cover: #141943;
-  --cover-text: #B9BFE4;
+  --bar-current: #7FA0EE;
+  --cover: #091634;
+  --cover-text: #B7C3E6;
   color-scheme: dark;
 }
 
@@ -301,7 +306,10 @@ p { margin: 0; }
 .form { display: flex; flex-direction: column; gap: 16px; }
 .form--narrow { max-width: 520px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
-.field > span:first-child { font-weight: 500; font-size: 0.9375rem; }
+.field > span:first-child, .field__label { font-weight: 500; font-size: 0.9375rem; }
+.input-code { text-transform: uppercase; letter-spacing: 0.02em; }
+.input-code[readonly] { background: var(--surface-2, transparent); color: var(--muted); }
+.field .check { margin-top: 4px; }
 .field small, .check small { color: var(--muted); font-size: 0.8125rem; }
 
 input, select, textarea {
@@ -700,3 +708,62 @@ td .void-box[open] .void-form {
   .confirm { flex-direction: column; }
   .modal-footer .btn { flex: 1; justify-content: center; }
 }
+
+/* Inventario y compras ---------------------------------------------------- */
+
+.grid-3 { display: grid; grid-template-columns: 160px 1fr 1fr; gap: 12px; align-items: end; }
+@media (max-width: 860px) { .grid-3 { grid-template-columns: 1fr; } }
+
+/* Lista de datos (dato a la izquierda, valor a la derecha). */
+.kv { margin: 12px 0 0; display: grid; gap: 8px; }
+.kv > div { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.kv > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; }
+
+/* Buscador de artículos en las filas de factura y compra. */
+.combo__field { position: relative; }
+.combo__list {
+  position: absolute; z-index: 30; left: 0; top: calc(100% + 4px); width: max(100%, 340px); max-width: 90vw;
+  margin: 0; padding: 4px; list-style: none; max-height: 300px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--field); border-radius: var(--radius-sm);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.16);
+}
+.combo__list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.combo__list li span { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.combo__list li:hover, .combo__list li.is-active { background: var(--ink-soft); }
+.combo__list li[aria-disabled="true"] { cursor: not-allowed; opacity: 0.55; background: none; }
+.combo__list li[aria-disabled="true"] span { color: var(--overdue); }
+.combo__list .combo__empty { cursor: default; color: var(--muted); font-size: 0.875rem; }
+.combo__info { display: block; margin-top: 4px; color: var(--muted); font-size: 0.8125rem; min-height: 1em; font-variant-numeric: tabular-nums; }
+.combo__info:empty { display: none; }
+.combo__info.is-warn { color: var(--overdue); font-weight: 500; }
+/* La lista del buscador sobresale del panel de filas: que no la recorte. */
+.panel:has(.combo) { overflow: visible; }
+
+/* Marca Vendora ------------------------------------------------------------ */
+
+.sidebar__logo { display: block; width: 168px; max-width: 80%; height: auto; margin: 2px 8px -10px; }
+.login__logo { display: block; width: min(320px, 80%); height: auto; }
+
+/* "by Vendora" junto al nombre del negocio. */
+.by-vendora { font-size: 0.75rem; font-weight: 500; color: var(--muted); letter-spacing: 0.01em; }
+.by-vendora b { font-weight: 700; color: var(--accent); }
+.topbar__title { display: flex; flex-direction: column; line-height: 1.2; }
+.topbar__title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sección activa del menú: el naranja del logo. */
+.nav__link.is-active { box-shadow: inset 3px 0 0 var(--accent); }
+.topbar .by-vendora { color: var(--cover-text); }
+.topbar .by-vendora b { color: var(--accent-2); }
+
+/* Importar artículos desde la plantilla de Excel. */
+.page-head__side--wrap { flex-wrap: wrap; gap: 10px; }
+.import-result { margin-bottom: 20px; }
+.import-result__summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 14px; padding-bottom: 14px; }
+.import-result__hint { margin: 0; padding-top: 12px; padding-bottom: 14px; font-size: 0.875rem; border-top: 1px solid var(--line); }
+.import-help h2 { margin-bottom: 4px; }
+.import-help .btn { margin-top: 10px; }
+.import-help .kv > div { flex-direction: column; gap: 2px; }
+.import-help .kv dt { color: var(--text); font-weight: 500; }
+.import-help .kv dd { text-align: left; color: var(--muted); font-size: 0.875rem; }

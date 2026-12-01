@@ -48,7 +48,7 @@ final class BusinessController
         $user = BusinessService::addMemberByUsername(
             (int) $request->params['id'],
             $request->string('username'),
-            $request->string('role', 'member'),
+            $request->body['role_id'] ?? $request->string('role', 'member'),
         );
         return ['user' => Auth::publicUser($user)];
     }

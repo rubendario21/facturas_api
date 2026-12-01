@@ -33,7 +33,7 @@ $dateTime = fn(?string $dt) => $dt ? View::date(substr($dt, 0, 10)) . ' a las ' 
   <a class="btn" href="<?= View::url('/facturas/' . $i['id'] . '/imprimir') ?>" target="_blank" rel="noopener">
     <?= View::icon('imprimir') ?>Imprimir o guardar PDF
   </a>
-  <?php if ($editable): ?>
+  <?php if ($editable && $canEdit): ?>
     <a class="btn" href="<?= View::url('/facturas/' . $i['id'] . '/editar') ?>"><?= View::icon('editar') ?>Editar</a>
   <?php endif; ?>
   <?php if ($lastReceipt): ?>
@@ -121,7 +121,7 @@ $dateTime = fn(?string $dt) => $dt ? View::date(substr($dt, 0, 10)) . ' a las ' 
         </table>
       <?php endif; ?>
 
-      <?php if (!$i['paid'] && !$voided): ?>
+      <?php if (!$i['paid'] && !$voided && $canPay): ?>
         <form method="post" action="<?= View::url('/facturas/' . $i['id'] . '/pagos') ?>" class="payment-form" id="registrar-pago">
           <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
           <h3>Registrar pago o abono</h3>

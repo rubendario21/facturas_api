@@ -10,7 +10,9 @@ $link = fn(array $over) => View::url('/facturas') . '?' . http_build_query(array
     <h1>Facturas</h1>
     <p class="muted">Lo que crees o cobres aquí aparece en la app de todo el equipo al sincronizar.</p>
   </div>
-  <a class="btn btn--primary" href="<?= View::url('/facturas/nueva') ?>"><?= View::icon('mas') ?>Nueva factura</a>
+  <?php if ($can('facturas')): ?>
+    <a class="btn btn--primary" href="<?= View::url('/facturas/nueva') ?>"><?= View::icon('mas') ?>Nueva factura</a>
+  <?php endif; ?>
 </header>
 
 <div class="toolbar">

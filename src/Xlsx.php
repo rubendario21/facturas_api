@@ -176,6 +176,118 @@ final class Xlsx
         return htmlspecialchars($clean, ENT_QUOTES | ENT_XML1, 'UTF-8');
     }
 
+    // ---------------------------------------------------------------- lectura
+
+    /**
+     * Filas de la primera hoja de un .xlsx, como textos por número de columna
+     * (0 = A). Las celdas vacías no aparecen; los números llegan como Excel
+     * los guarda ("1.3"). Null si el archivo no es un libro de Excel.
+     */
+    public static function read(string $bytes): ?array
+    {
+        $files = self::unzip($bytes);
+        if ($files === null || !isset($files['xl/workbook.xml'])) {
+            return null;
+        }
+        $xml = fn(string $name) => isset($files[$name])
+            ? simplexml_load_string($files[$name], options: LIBXML_NONET | LIBXML_COMPACT) ?: null : null;
+
+        // Primera hoja según el libro y sus relaciones.
+        $sheetPath = 'xl/worksheets/sheet1.xml';
+        $book = $xml('xl/workbook.xml');
+        $rels = $xml('xl/_rels/workbook.xml.rels');
+        $first = $book?->sheets->sheet[0] ?? null;
+        if ($first !== null && $rels !== null) {
+            $rid = (string) $first->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
+            foreach ($rels->Relationship as $rel) {
+                if ((string) $rel['Id'] === $rid) {
+                    $target = ltrim((string) $rel['Target'], '/');
+                    $sheetPath = str_starts_with($target, 'xl/') ? $target : 'xl/' . $target;
+                }
+            }
+        }
+        $sheet = $xml($sheetPath);
+        if ($sheet === null) {
+            return null;
+        }
+        $text = fn(\SimpleXMLElement $node) => isset($node->t) && !isset($node->r)
+            ? (string) $node->t
+            : implode('', array_map(fn($r) => (string) $r->t, iterator_to_array($node->r, false)));
+        $shared = [];
+        foreach ($xml('xl/sharedStrings.xml')?->si ?? [] as $si) {
+            $shared[] = $text($si);
+        }
+
+        $rows = [];
+        foreach ($sheet->sheetData->row ?? [] as $row) {
+            $cells = [];
+            $next = 0;
+            foreach ($row->c as $c) {
+                $col = preg_match('/^([A-Z]+)/', (string) $c['r'], $m) ? self::columnIndex($m[1]) : $next;
+                $next = $col + 1;
+                $value = match ((string) $c['t']) {
+                    's' => $shared[(int) $c->v] ?? '',
+                    'inlineStr' => $text($c->is),
+                    'b' => (string) $c->v === '1' ? 'VERDADERO' : 'FALSO',
+                    default => (string) $c->v,
+                };
+                if (trim($value) !== '') {
+                    $cells[$col] = $value;
+                }
+            }
+            $rows[(int) $row['r'] ?: count($rows) + 1] = $cells;
+        }
+        return $rows;
+    }
+
+    /** A → 0, Z → 25, AA → 26. */
+    private static function columnIndex(string $letters): int
+    {
+        $n = 0;
+        foreach (str_split($letters) as $ch) {
+            $n = $n * 26 + ord($ch) - 64;
+        }
+        return $n - 1;
+    }
+
+    /** Archivos de un ZIP (solo guardados o comprimidos con deflate), o null si no es un ZIP. */
+    private static function unzip(string $bytes): ?array
+    {
+        $end = strrpos($bytes, "PK\x05\x06");
+        if ($end === false || strlen($bytes) < $end + 22) {
+            return null;
+        }
+        ['count' => $count, 'offset' => $offset] = unpack('vcount/x4/Voffset', $bytes, $end + 10);
+        $files = [];
+        for ($i = 0; $i < $count && $count <= 2000; $i++) {
+            if (substr($bytes, $offset, 4) !== "PK\x01\x02" || strlen($bytes) < $offset + 46) {
+                return null;
+            }
+            $h = unpack('vmethod/x8/Vsize/x4/vname/vextra/vcomment/x8/Vlocal', $bytes, $offset + 10);
+            $name = substr($bytes, $offset + 46, $h['name']);
+            $offset += 46 + $h['name'] + $h['extra'] + $h['comment'];
+            if (substr($bytes, $h['local'], 4) !== "PK\x03\x04") {
+                return null;
+            }
+            $local = unpack('vname/vextra', $bytes, $h['local'] + 26);
+            $data = substr($bytes, $h['local'] + 30 + $local['name'] + $local['extra'], $h['size']);
+            // Solo las partes que interesan (y nunca más de 20 MB descomprimidos).
+            if (!str_ends_with($name, '.xml') && !str_ends_with($name, '.rels')) {
+                continue;
+            }
+            $content = match ($h['method']) {
+                0 => $data,
+                8 => @gzinflate($data, 20 * 1024 * 1024),
+                default => false,
+            };
+            if ($content === false) {
+                return null;
+            }
+            $files[$name] = $content;
+        }
+        return $files;
+    }
+
     /** Archivo ZIP con los nombres y contenidos indicados. */
     private static function zip(array $files): string
     {

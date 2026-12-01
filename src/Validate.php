@@ -80,10 +80,50 @@ final class Validate
             if (!is_array($item)) {
                 throw new ApiException(422, "Concepto $n no válido.");
             }
-            $out[] = [
+            $line = [
                 'description' => self::text($item['description'] ?? '', "Descripción del concepto $n", 500, true),
                 'quantity' => self::number($item['quantity'] ?? null, "Cantidad del concepto $n", 0.000001, 1e9),
                 'unit_price' => self::number($item['unit_price'] ?? null, "Precio del concepto $n", 0, 1e12),
+            ];
+            // Concepto del inventario (descuenta stock). Sin él, es un concepto libre.
+            if (($item['product_id'] ?? null) !== null && $item['product_id'] !== '') {
+                $line['product_id'] = self::uuid($item['product_id']);
+                $line['quantity'] = round($line['quantity'], 3);
+                if ($line['quantity'] <= 0) {
+                    throw new ApiException(422, "Cantidad del concepto $n fuera de rango.");
+                }
+            }
+            $out[] = $line;
+        }
+        return $out;
+    }
+
+    /** Factor del precio de venta: entre 0,01 y 100 (null = vacío). */
+    public static function factor(mixed $v, string $label, bool $nullable): ?float
+    {
+        if ($nullable && ($v === null || $v === '')) {
+            return null;
+        }
+        return round(self::number($v, $label, 0.01, 100), 4);
+    }
+
+    /** Líneas de una compra: entre 1 y 200, artículo, cantidad > 0 y costo >= 0. */
+    public static function purchaseItems(mixed $items): array
+    {
+        if (!is_array($items) || $items === [] || count($items) > 200) {
+            throw new ApiException(422, 'La compra debe tener entre 1 y 200 artículos.');
+        }
+        $out = [];
+        foreach (array_values($items) as $i => $item) {
+            $n = $i + 1;
+            if (!is_array($item)) {
+                throw new ApiException(422, "Línea $n no válida.");
+            }
+            $quantity = round(self::number($item['quantity'] ?? null, "Cantidad de la línea $n", 0.001, 1e9), 3);
+            $out[] = [
+                'product_id' => self::uuid($item['product_id'] ?? null),
+                'quantity' => $quantity,
+                'unit_cost' => round(self::number($item['unit_cost'] ?? null, "Costo de la línea $n", 0, 1e12), 2),
             ];
         }
         return $out;

@@ -204,9 +204,13 @@ check('la sesión lo indica', count($admin['user']['reports']) === 9, $admin['us
 [$s, $r] = $report('no-existe');
 check('informe que no existe: 404', $s === 404, $r);
 
-[$s, $r] = call('POST', '/users', ['name' => 'Ana', 'username' => 'ana', 'password' => 'secreto2', 'role' => 'member', 'reports' => ['cartera']], $token);
-check('se crea un miembro con informes', $s === 200 && $r['user']['reports'] === ['cartera'], $r);
+[, $role] = call('POST', '/roles', ['name' => 'Cobrador', 'permissions' => ['pagos', 'informe:cartera']], $token);
+$roleId = $role['role']['id'] ?? 0;
+[$s, $r] = call('POST', '/users', ['name' => 'Ana', 'username' => 'ana', 'password' => 'secreto2', 'role_id' => $roleId], $token);
+check('se crea un miembro con un rol que tiene un informe', $s === 200 && $r['user']['reports'] === ['cartera'], $r);
 $anaId = $r['user']['id'];
+$setReports = fn(mixed $keys) => call('PATCH', "/roles/$roleId", ['name' => 'Cobrador', 'permissions' => is_array($keys)
+    ? array_merge(['pagos'], array_map(fn($k) => is_string($k) ? "informe:$k" : $k, $keys)) : $keys], $token);
 [, $login] = call('POST', '/auth/login', ['username' => 'ana', 'password' => 'secreto2']);
 $ana = $login['access_token'];
 check('la sesión del miembro los trae', $login['user']['reports'] === ['cartera'], $login['user']);
@@ -217,26 +221,26 @@ check('abre el permitido', $s === 200);
 [$s, $r] = $report('anulaciones', null, null, $ana);
 check('otro: 403 con mensaje', $s === 403 && str_contains($r['error'], 'permiso'), $r);
 
-[$s, $r] = call('PATCH', "/users/$anaId", ['reports' => ['no-existe']], $token);
+[$s, $r] = $setReports(['no-existe']);
 check('un informe desconocido: 422', $s === 422, $r);
-[$s, $r] = call('PATCH', "/users/$anaId", ['reports' => [['x']]], $token);
+[$s, $r] = $setReports([['x']]);
 check('una lista con valores raros: 422', $s === 422, $r);
-[$s, $r] = call('PATCH', "/users/$anaId", ['reports' => 'cartera'], $token);
+[$s, $r] = $setReports('cartera');
 check('algo que no es lista: 422', $s === 422, $r);
 [$s, $r] = call('PATCH', "/users/$anaId", ['name' => 'Ana María'], $token);
 check('cambiar otro dato no toca sus informes', $r['user']['reports'] === ['cartera'], $r);
-[$s, $r] = call('PATCH', "/users/$anaId", ['reports' => ['deudores', 'antiguedad']], $token);
-check('se guardan en orden de catálogo', $r['user']['reports'] === ['antiguedad', 'deudores'], $r);
+[$s, $r] = $setReports(['deudores', 'antiguedad']);
+check('se guardan en orden de catálogo', ($r['role']['permissions'] ?? null) === ['pagos', 'informe:antiguedad', 'informe:deudores'], $r);
 [, $r] = call('POST', '/sync', ['cursor' => 0, 'changes' => []], $ana);
 check('la sincronización informa del cambio', $r['user']['reports'] === ['antiguedad', 'deudores'], $r['user'] ?? $r);
 [$s] = $report('cartera', null, null, $ana);
 check('el permiso retirado deja de valer al momento', $s === 403);
-call('PATCH', "/users/$anaId", ['reports' => []], $token);
+$setReports([]);
 [, $r] = call('GET', '/reports', null, $ana);
 check('sin informes la lista queda vacía', $r['reports'] === [], $r);
 [, $r] = call('PATCH', "/users/$anaId", ['role' => 'admin'], $token);
 check('al ser administrador los ve todos', count($r['user']['reports']) === 9, $r);
-[, $r] = call('PATCH', "/users/$anaId", ['role' => 'member'], $token);
+[, $r] = call('PATCH', "/users/$anaId", ['role_id' => $roleId], $token);
 check('al dejar de serlo no los conserva', $r['user']['reports'] === [], $r);
 
 [, $other] = call('POST', '/businesses', ['name' => 'Otro negocio', 'include_me' => true], $token);

@@ -1,6 +1,6 @@
 /* Factura y recibo para imprimir o guardar como PDF (mismo diseño que la app). */
 
-:root { --ink: #2E3A8C; --text: #1A1D29; --muted: #5E6478; --line: #E2E4EC; --soft: #F3F4F8; --paid: #1E8E5A; }
+:root { --ink: #0B2C6E; --text: #1A1D29; --muted: #5E6478; --line: #E2E4EC; --soft: #F3F4F8; --paid: #1E8E5A; }
 
 * { box-sizing: border-box; }
 body { margin: 0; background: #E9EBF1; color: var(--text); font: 13px/1.45 "IBM Plex Sans", system-ui, sans-serif; }
@@ -66,3 +66,8 @@ body { margin: 0; background: #E9EBF1; color: var(--text); font: 13px/1.45 "IBM 
   .sheet { margin: 0; box-shadow: none; width: 210mm; min-height: 297mm; }
   .lines th, .lines tbody tr:nth-child(even) td, .client, .received, .void-banner { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Pie con la marca Vendora, al final del documento. */
+.vendora-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 10px; color: var(--muted); }
+.vendora-foot img { height: 34px; width: auto; }
+.signature ~ .vendora-foot { margin-top: 0; }

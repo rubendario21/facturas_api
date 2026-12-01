@@ -8,6 +8,7 @@ use App\ApiException;
 use App\Auth;
 use App\Database;
 use App\Request;
+use App\RoleService;
 use App\UserService;
 
 final class AuthController
@@ -53,8 +54,9 @@ final class AuthController
                 [$name, $username, Auth::hashPassword($password), $businessId],
             );
             $userId = (int) Database::pdo()->lastInsertId();
-            Database::exec('INSERT INTO memberships (user_id, business_id, role, web_access) VALUES (?, ?, \'admin\', 1)',
-                [$userId, $businessId]);
+            [$adminRoleId] = RoleService::createDefaults($businessId);
+            Database::exec('INSERT INTO memberships (user_id, business_id, role_id) VALUES (?, ?, ?)',
+                [$userId, $businessId, $adminRoleId]);
             Database::one('SELECT RELEASE_LOCK(\'facturas_setup\')');
             return Auth::context(Database::one('SELECT * FROM users WHERE id = ?', [$userId]), $businessId);
         });

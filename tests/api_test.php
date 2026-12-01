@@ -184,28 +184,67 @@ check('una factura anulada no admite pagos', $r['results'][0]['status'] === 'rej
 [$s, $r] = sync($adminToken, [['type' => 'invoice_delete', 'data' => ['id' => $invV]]]);
 check('una factura anulada no se elimina (queda en el historial)', $r['results'][0]['status'] === 'rejected', $r);
 
-echo "Permiso para anular\n";
+echo "Roles\n";
+[$s, $r] = call('GET', '/roles', null, $adminToken);
+$roleNames = array_column($r['roles'] ?? [], 'name', 'id');
+check('el negocio nace con Administrador y Vendedor', $s === 200 && array_values($roleNames) === ['Administrador', 'Vendedor'], $r);
+$adminRole = (int) array_search('Administrador', $roleNames, true);
+$sellerRole = (int) array_search('Vendedor', $roleNames, true);
+check('el catálogo de permisos incluye inventario e informes',
+    in_array('Inventario', array_column($r['permissions'] ?? [], 'group'), true)
+    && in_array('Informes', array_column($r['permissions'] ?? [], 'group'), true), $r['permissions'] ?? null);
+[$s] = call('GET', '/roles', null, $anaToken);
+check('un vendedor no ve los roles (403)', $s === 403);
+[$s, $r] = call('PATCH', "/roles/$adminRole", ['name' => 'Jefe', 'permissions' => []], $adminToken);
+check('el rol Administrador no se modifica', $s === 422, $r);
+[$s, $r] = call('DELETE', "/roles/$adminRole", null, $adminToken);
+check('ni se elimina', $s === 422, $r);
+[$s, $r] = call('POST', '/roles', ['name' => 'Cajero', 'permissions' => ['pagos', 'anular', 'informe:cartera', 'inventado']], $adminToken);
+check('un permiso que no existe se rechaza (422)', $s === 422, $r);
+[$s, $r] = call('POST', '/roles', ['name' => 'Vendedor', 'permissions' => []], $adminToken);
+check('no se repite el nombre en el negocio (409)', $s === 409, $r);
+[$s, $r] = call('POST', '/roles', ['name' => 'Cajero', 'permissions' => ['informe:cartera', 'anular', 'pagos']], $adminToken);
+check('se crea un rol con sus permisos en orden de catálogo',
+    $s === 200 && $r['role']['permissions'] === ['pagos', 'anular', 'informe:cartera'], $r);
+$cashierRole = $r['role']['id'] ?? 0;
+[$s, $r] = call('PATCH', "/users/$anaId", ['role_id' => $adminRole], $anaToken);
+check('un vendedor no gestiona el equipo (403)', $s === 403, $r);
+
+echo "Permiso para anular (según el rol)\n";
 $invP = uuid();
 $payP = uuid();
 sync($adminToken, [$invoice($invP), $payment($payP, $invP, 50)]);
 [$s, $r] = call('GET', '/auth/me', null, $anaToken);
-check('un miembro empieza sin permiso para anular', ($r['user']['can_void'] ?? null) === false, $r);
-[$s, $r] = call('PATCH', "/users/$anaId", ['can_void' => true], $adminToken);
-check('el administrador le da el permiso', $s === 200 && $r['user']['can_void'] === true, $r);
+check('un vendedor empieza sin permiso para anular', ($r['user']['can_void'] ?? null) === false
+    && ($r['user']['role_name'] ?? '') === 'Vendedor', $r);
+[$s, $r] = call('PATCH', "/users/$anaId", ['role_id' => $cashierRole], $adminToken);
+check('el administrador le asigna el rol Cajero', $s === 200 && $r['user']['role_name'] === 'Cajero'
+    && $r['user']['can_void'] === true && $r['user']['reports'] === ['cartera'], $r);
 [$s, $r] = sync($anaToken, [['type' => 'payment_void', 'data' => ['id' => $payP, 'reason' => 'Pago duplicado']]]);
-check('con permiso anula un pago', $r['results'][0]['status'] === 'ok', $r);
-check('la sincronización informa del permiso', ($r['user']['can_void'] ?? null) === true, $r);
-[$s, $r] = call('PATCH', "/users/$anaId", ['can_void' => false], $adminToken);
+check('con el permiso del rol anula un pago', $r['results'][0]['status'] === 'ok', $r);
+check('la sincronización informa del rol y sus permisos', ($r['user']['can_void'] ?? null) === true
+    && in_array('anular', $r['user']['permissions'] ?? [], true), $r['user'] ?? $r);
+[$s, $r] = sync($anaToken, [$invoice(uuid())]);
+check('el Cajero no tiene "Crear y editar facturas"', $r['results'][0]['status'] === 'rejected'
+    && str_contains($r['results'][0]['message'], 'permiso') && $r['results'][0]['invoice'] === null, $r);
+[$s, $r] = call('PATCH', "/roles/$cashierRole", ['name' => 'Cajero', 'permissions' => ['pagos']], $adminToken);
 [$s, $r] = sync($anaToken, [['type' => 'invoice_void', 'data' => ['id' => $invP, 'reason' => 'Ya no puede']]]);
-check('sin permiso ya no puede anular la factura', $r['results'][0]['status'] === 'rejected'
+check('al quitarle el permiso al rol, deja de poder anular', $r['results'][0]['status'] === 'rejected'
     && str_contains($r['results'][0]['message'], 'permiso') && ($r['user']['can_void'] ?? null) === false, $r);
+[$s, $r] = call('DELETE', "/roles/$cashierRole", null, $adminToken);
+check('un rol con personas no se elimina', $s === 422 && str_contains($r['error'], 'asígnale otro'), $r);
 [$s, $r] = call('PATCH', "/users/$anaId", ['role' => 'admin'], $adminToken);
-check('un administrador siempre tiene el permiso', ($r['user']['can_void'] ?? null) === true, $r);
-[$s, $r] = call('PATCH', "/users/$anaId", ['role' => 'member'], $adminToken);
-check('al dejar de ser administrador no lo conserva', ($r['user']['can_void'] ?? null) === false, $r);
+check('el rol Administrador tiene todos los permisos', ($r['user']['can_void'] ?? null) === true
+    && in_array('roles', $r['user']['permissions'] ?? [], true), $r);
+[$s, $r] = call('PATCH', "/users/$anaId", ['role_id' => $sellerRole], $anaToken);
+check('nadie cambia su propio rol', $s === 422 && str_contains($r['error'], 'propio rol'), $r);
+[$s, $r] = call('PATCH', "/users/$anaId", ['role_id' => $sellerRole], $adminToken);
+check('al volver a Vendedor no conserva los permisos', ($r['user']['can_void'] ?? null) === false, $r);
+[$s, $r] = call('DELETE', "/roles/$cashierRole", null, $adminToken);
+check('un rol sin personas se elimina', $s === 200, $r);
 
 echo "Quitar del negocio\n";
-[, $r] = call('POST', '/users', ['name' => 'Temporal', 'username' => 'temporal', 'password' => 'secreto3', 'role' => 'member', 'can_void' => true, 'reports' => ['cartera']], $adminToken);
+[, $r] = call('POST', '/users', ['name' => 'Temporal', 'username' => 'temporal', 'password' => 'secreto3', 'role' => 'member'], $adminToken);
 $tempId = $r['user']['id'] ?? 0;
 [, $r] = call('POST', '/auth/login', ['username' => 'temporal', 'password' => 'secreto3']);
 $tempToken = $r['access_token'] ?? '';
@@ -231,7 +270,8 @@ $kept = array_values(array_filter($r['invoices'], fn($i) => $i['id'] === $invT))
 check('su factura se conserva', ($kept[0]['client_name'] ?? '') === 'Cliente de Temporal', $kept);
 [$s, $r] = call('POST', "/businesses/{$admin['business']['id']}/members", ['username' => 'temporal', 'role' => 'member'], $adminToken);
 [$s, $r] = call('POST', '/auth/login', ['username' => 'temporal', 'password' => 'secreto3']);
-check('si vuelve, entra sin sus permisos anteriores', $s === 200 && $r['user']['can_void'] === false && $r['user']['reports'] === [], $r);
+check('si vuelve, entra con el rol nuevo, no con el anterior', $s === 200 && $r['user']['role_name'] === 'Vendedor'
+    && $r['user']['can_void'] === false && $r['user']['reports'] === [], $r);
 
 echo "Sesiones\n";
 [$s, $r] = call('POST', '/auth/refresh', ['refresh_token' => $admin['refresh_token']]);

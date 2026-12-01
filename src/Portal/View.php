@@ -33,6 +33,18 @@ final class View
         return ($value < 0 ? '-' : '') . ($currency === '' ? $amount : "$currency $amount");
     }
 
+    /** Cantidad sin ceros de sobra: "12", "2,5", "-3". */
+    public static function qty(float $value): string
+    {
+        return rtrim(rtrim(number_format($value, 3, ',', '.'), '0'), ',');
+    }
+
+    /** Factor con coma decimal: "1,3", "1,25". */
+    public static function factor(float $value): string
+    {
+        return rtrim(rtrim(number_format($value, 4, ',', ''), '0'), ',');
+    }
+
     /** Mensaje de error dentro de una página. */
     public static function alert(string $text): string
     {
@@ -54,6 +66,26 @@ final class View
             'date' => self::date((string) $value),
             default => (string) $value,
         };
+    }
+
+    /** Resumen corto de lo que permite un rol, para mostrarlo al asignarlo. */
+    public static function roleSummary(array $role): string
+    {
+        if ($role['is_admin']) {
+            return 'Todos los permisos, también los que se añadan en el futuro.';
+        }
+        $permissions = $role['permissions'];
+        $reports = count(\App\Permissions::reportKeys($permissions));
+        $labels = [];
+        foreach ($permissions as $p) {
+            if (!str_starts_with($p, \App\Permissions::REPORT_PREFIX)) {
+                $labels[] = \App\Permissions::label($p);
+            }
+        }
+        if ($reports > 0) {
+            $labels[] = $reports === 1 ? '1 informe' : "$reports informes";
+        }
+        return $labels === [] ? 'Sin permisos: solo puede ver las facturas.' : implode(' · ', $labels);
     }
 
     public static function date(?string $ymd): string
@@ -97,6 +129,9 @@ final class View
             'facturas' => '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/>',
             'equipo' => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
             'informes' => '<path d="M4 4v16h16"/><path d="M8 16v-5M12 16V8M16 16v-3"/>',
+            'roles' => '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+            'inventario' => '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+            'compras' => '<path d="M3 4h2l2.5 11h11L21 7H6.2"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/>',
             'emisor' => '<path d="M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6"/>',
             'cuenta' => '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
             'salir' => '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
@@ -113,6 +148,8 @@ final class View
             'negocios' => '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
             'imprimir' => '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>',
             'editar' => '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
+            'descargar' => '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+            'subir' => '<path d="M12 15V4M7 9l5-5 5 5M5 20h14"/>',
         ];
         return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
     }

@@ -34,9 +34,10 @@
     <label class="field"><span>Usuario</span><input name="username" required autocomplete="off" autocapitalize="none"></label>
     <label class="field">
       <span>Rol</span>
-      <select name="role">
-        <option value="member">Miembro</option>
-        <option value="admin">Administrador</option>
+      <select name="role_id">
+        <?php foreach ($roles as $r): ?>
+          <option value="<?= (int) $r['id'] ?>" <?= $r['name'] === 'Vendedor' ? 'selected' : '' ?>><?= $e($r['name']) ?></option>
+        <?php endforeach; ?>
       </select>
     </label>
     <div class="form__actions"><button class="btn" type="submit">Añadir al negocio</button></div>
@@ -55,7 +56,7 @@
         <tr class="<?= $u['active'] ? '' : 'is-muted' ?>">
           <td><?= $e($u['name']) ?><?php if ($u['is_superadmin']): ?><span class="sub">Superadministrador</span><?php endif; ?></td>
           <td class="num" data-label="Usuario"><?= $e($u['username']) ?></td>
-          <td data-label="Rol"><?= $u['role'] === 'admin' ? 'Administrador' : 'Miembro' ?></td>
+          <td data-label="Rol"><?= $e($u['role_name']) ?></td>
           <td data-label="Acceso"><?= $u['web_access'] ? 'App y web' : 'Solo app' ?></td>
           <td data-label="Estado"><?= $u['active'] ? '<span class="badge badge--paid">Activo</span>' : '<span class="badge">Desactivado</span>' ?></td>
           <td class="right">

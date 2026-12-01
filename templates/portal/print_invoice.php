@@ -73,4 +73,8 @@ $logoMime = !empty($is['logo']) && str_starts_with($is['logo'], "\xFF\xD8") ? 'i
   <?php if (trim((string) $i['notes']) !== ''): ?>
     <section class="note"><strong>Observaciones</strong><span><?= nl2br($e($i['notes'])) ?></span></section>
   <?php endif; ?>
+  <footer class="vendora-foot">
+    <span>Documento generado con</span>
+    <img src="<?= View::asset('brand/logo.png') ?>" alt="Vendora">
+  </footer>
 </article>

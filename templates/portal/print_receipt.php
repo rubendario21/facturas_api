@@ -62,4 +62,8 @@ $logoMime = !empty($is['logo']) && str_starts_with($is['logo'], "\xFF\xD8") ? 'i
     <span>Recibido por</span>
     <strong><?= $e($is['name'] ?? '') ?></strong>
   </footer>
+  <footer class="vendora-foot">
+    <span>Documento generado con</span>
+    <img src="<?= View::asset('brand/logo.png') ?>" alt="Vendora">
+  </footer>
 </article>

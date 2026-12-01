@@ -8,23 +8,27 @@ namespace App;
  * Equipo de un negocio, compartido por la API y el portal web.
  *
  * Cada persona tiene una cuenta (users) y pertenece a uno o varios negocios
- * (memberships) con un rol en cada uno. Activo = cuenta activa y miembro
- * activo en el negocio.
+ * (memberships) con un rol de ese negocio (roles) en cada uno, que le da sus
+ * permisos. Activo = cuenta activa y miembro activo en el negocio.
+ *
+ * Para que nadie se dé más permisos de los que tiene:
+ * - solo un administrador (rol Administrador) o el superadministrador asigna
+ *   o quita el rol Administrador y edita a quien lo tiene;
+ * - nadie cambia su propio rol (salvo el superadministrador).
  */
 final class UserService
 {
     private const MEMBER_SELECT = '
         SELECT u.id, u.name, u.username, u.is_superadmin, u.token_version, u.created_at,
-               m.role, (m.active AND u.active) AS active, (m.web_access OR m.role = \'admin\') AS web_access,
-               (m.can_void OR m.role = \'admin\') AS can_void, m.reports,
+               (m.active AND u.active) AS active, r.id AS role_id, r.name AS role_name, r.is_admin, r.permissions,
                (SELECT COUNT(*) FROM memberships x WHERE x.user_id = u.id) AS business_count
-        FROM memberships m JOIN users u ON u.id = m.user_id
+        FROM memberships m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
         WHERE m.business_id = ?';
 
     public static function list(int $businessId): array
     {
-        return array_map([self::class, 'withReports'],
-            Database::all(self::MEMBER_SELECT . ' ORDER BY active DESC, m.role, u.name', [$businessId]));
+        return array_map([self::class, 'withRole'],
+            Database::all(self::MEMBER_SELECT . ' ORDER BY active DESC, r.is_admin DESC, r.name, u.name', [$businessId]));
     }
 
     public static function find(int $businessId, int $id): array
@@ -33,18 +37,22 @@ final class UserService
         if ($user === null) {
             throw new ApiException(404, 'Usuario no encontrado.');
         }
-        return self::withReports($user);
+        return self::withRole($user);
     }
 
-    /** Lo guardado en la base → lista de informes que ve (un administrador, todos). */
-    private static function withReports(array $user): array
+    /** Fila de la base → con los permisos de su rol ya calculados. */
+    private static function withRole(array $user): array
     {
-        return ['reports' => ReportService::keysFor($user['role'], $user['reports'])] + $user;
+        return array_merge($user, Auth::rolePart((int) $user['role_id'], $user['role_name'],
+            (bool) $user['is_admin'], $user['permissions']));
     }
 
-    /** Crea una cuenta nueva y la añade al negocio con el rol indicado. */
-    public static function create(int $businessId, string $name, string $username, string $password, string $role,
-                                  bool $webAccess = false, bool $canVoid = false, mixed $reports = []): array
+    /**
+     * Crea una cuenta nueva y la añade al negocio con el rol indicado (id del
+     * rol, o 'admin' / 'member'). $editor es quien la crea (null: el sistema).
+     */
+    public static function create(int $businessId, string $name, string $username, string $password, mixed $role,
+                                  ?array $editor = null): array
     {
         $name = trim($name);
         $username = trim($username);
@@ -53,8 +61,10 @@ final class UserService
         }
         Auth::validateUsername($username);
         Auth::validatePassword($password);
-        $role = self::role($role);
-        $storedReports = ReportService::encode($reports);
+        $roleId = RoleService::resolve($businessId, $role);
+        if ($editor !== null && self::isAdminRole($roleId) && !self::managesAdmins($editor)) {
+            throw new ApiException(403, 'Solo un administrador puede asignar el rol Administrador.');
+        }
         if (Database::one('SELECT id FROM users WHERE username = ?', [$username])) {
             throw new ApiException(409, 'Ese nombre de usuario ya existe.');
         }
@@ -63,16 +73,17 @@ final class UserService
             [$name, $username, Auth::hashPassword($password), $businessId],
         );
         $id = (int) Database::pdo()->lastInsertId();
-        Database::exec('INSERT INTO memberships (user_id, business_id, role, web_access, can_void, reports) VALUES (?, ?, ?, ?, ?, ?)',
-            [$id, $businessId, $role, $webAccess ? 1 : 0, $canVoid ? 1 : 0, $storedReports]);
+        Database::exec('INSERT INTO memberships (user_id, business_id, role_id) VALUES (?, ?, ?)',
+            [$id, $businessId, $roleId]);
         return self::find($businessId, $id);
     }
 
     /**
-     * Cambios admitidos: name, password (restablecer), role y active (en este
-     * negocio). Quien edita ($editor) solo puede cambiar el nombre o la
-     * contraseña de una cuenta que pertenezca únicamente a su negocio; las
-     * cuentas compartidas con otros negocios solo las toca el superadministrador.
+     * Cambios admitidos: name, password (restablecer), role_id (o role:
+     * 'admin' / 'member') y active (en este negocio). Quien edita ($editor)
+     * solo puede cambiar el nombre o la contraseña de una cuenta que pertenezca
+     * únicamente a su negocio; las cuentas compartidas con otros negocios solo
+     * las toca el superadministrador.
      */
     public static function update(int $businessId, array $editor, int $id, array $changes): array
     {
@@ -85,26 +96,28 @@ final class UserService
             throw new ApiException(403,
                 'Este usuario también trabaja en otros negocios: solo el superadministrador puede cambiar su nombre o contraseña.');
         }
+        if ($user['role'] === 'admin' && !$isSelf && !self::managesAdmins($editor)) {
+            throw new ApiException(403, 'Solo un administrador puede modificar a otro administrador.');
+        }
 
-        $role = array_key_exists('role', $changes) ? self::role((string) $changes['role']) : $user['role'];
+        $requested = $changes['role_id'] ?? $changes['role'] ?? null;
+        $roleId = $requested === null ? (int) $user['role_id'] : RoleService::resolve($businessId, $requested);
+        if ($roleId !== (int) $user['role_id']) {
+            if ($isSelf && !$editor['is_superadmin']) {
+                throw new ApiException(422, 'No puedes cambiar tu propio rol. Pídeselo a un administrador.');
+            }
+            if (self::isAdminRole($roleId) && !self::managesAdmins($editor)) {
+                throw new ApiException(403, 'Solo un administrador puede asignar el rol Administrador.');
+            }
+        }
         $active = array_key_exists('active', $changes) ? (bool) $changes['active'] : (bool) $user['active'];
 
-        if ($user['role'] === 'admin' && $user['active'] && ($role !== 'admin' || !$active)) {
+        if ($user['role'] === 'admin' && $user['active'] && (!self::isAdminRole($roleId) || !$active)) {
             self::assertAnotherAdmin($businessId);
         }
-        $webAccess = array_key_exists('web_access', $changes) ? (bool) $changes['web_access'] : (bool) $user['web_access'];
-        // El valor leído de un administrador siempre es verdadero: no se guarda,
-        // para que no conserve el permiso si luego deja de serlo.
-        $canVoid = array_key_exists('can_void', $changes)
-            ? (bool) $changes['can_void']
-            : $user['role'] !== 'admin' && (bool) $user['can_void'];
-        // Igual con los informes: un administrador los ve todos sin tenerlos guardados.
-        $reports = ReportService::encode(array_key_exists('reports', $changes)
-            ? $changes['reports']
-            : ($user['role'] === 'admin' ? [] : $user['reports']));
         // Desactivar a alguien solo le quita el acceso a este negocio.
-        Database::exec('UPDATE memberships SET role = ?, active = ?, web_access = ?, can_void = ?, reports = ? WHERE user_id = ? AND business_id = ?',
-            [$role, $active ? 1 : 0, $webAccess ? 1 : 0, $canVoid ? 1 : 0, $reports, $id, $businessId]);
+        Database::exec('UPDATE memberships SET role_id = ?, active = ? WHERE user_id = ? AND business_id = ?',
+            [$roleId, $active ? 1 : 0, $id, $businessId]);
         if ($active && !$user['active']) {
             Database::exec('UPDATE users SET active = 1 WHERE id = ?', [$id]);
         }
@@ -134,9 +147,9 @@ final class UserService
     }
 
     /**
-     * Quita a una persona del negocio. Solo se borra su pertenencia y sus permisos
-     * aquí: la cuenta sigue existiendo (puede estar en otros negocios) y las
-     * facturas y pagos que registró se conservan con su nombre.
+     * Quita a una persona del negocio. Solo se borra su pertenencia aquí: la
+     * cuenta sigue existiendo (puede estar en otros negocios) y las facturas y
+     * pagos que registró se conservan con su nombre.
      */
     public static function removeFromBusiness(int $businessId, array $editor, int $id): void
     {
@@ -146,6 +159,9 @@ final class UserService
         }
         if ($user['is_superadmin'] && !$editor['is_superadmin']) {
             throw new ApiException(403, 'Solo el superadministrador puede quitar a esta persona del negocio.');
+        }
+        if ($user['role'] === 'admin' && !self::managesAdmins($editor)) {
+            throw new ApiException(403, 'Solo un administrador puede quitar a otro administrador.');
         }
         if ($user['role'] === 'admin' && $user['active']) {
             self::assertAnotherAdmin($businessId);
@@ -157,13 +173,24 @@ final class UserService
     private static function assertAnotherAdmin(int $businessId): void
     {
         $admins = (int) Database::one(
-            'SELECT COUNT(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id
-             WHERE m.business_id = ? AND m.role = \'admin\' AND m.active = 1 AND u.active = 1',
+            'SELECT COUNT(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
+             WHERE m.business_id = ? AND r.is_admin = 1 AND m.active = 1 AND u.active = 1',
             [$businessId],
         )['n'];
         if ($admins <= 1) {
             throw new ApiException(422, 'Debe quedar al menos un administrador activo en el negocio.');
         }
+    }
+
+    /** ¿Puede esta persona asignar, quitar o editar administradores? */
+    private static function managesAdmins(array $editor): bool
+    {
+        return !empty($editor['is_superadmin']) || ($editor['role'] ?? '') === 'admin';
+    }
+
+    private static function isAdminRole(int $roleId): bool
+    {
+        return (bool) (Database::one('SELECT is_admin FROM roles WHERE id = ?', [$roleId])['is_admin'] ?? false);
     }
 
     /** Cambio de la propia contraseña (cierra las sesiones en otros dispositivos). */
@@ -177,13 +204,5 @@ final class UserService
         Database::exec('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?',
             [Auth::hashPassword($new), $userId]);
         return Database::one('SELECT * FROM users WHERE id = ?', [$userId]);
-    }
-
-    private static function role(string $role): string
-    {
-        if (!in_array($role, ['admin', 'member'], true)) {
-            throw new ApiException(422, 'Rol no válido (admin o member).');
-        }
-        return $role;
     }
 }
