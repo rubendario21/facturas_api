@@ -1,4 +1,5 @@
 <?php
+use App\AccountStatement;
 use App\Portal\View;
 
 $i = $invoice;
@@ -32,6 +33,9 @@ $dateTime = fn(?string $dt) => $dt ? View::date(substr($dt, 0, 10)) . ' a las ' 
 <div class="actions-bar">
   <a class="btn" href="<?= View::url('/facturas/' . $i['id'] . '/imprimir') ?>" target="_blank" rel="noopener">
     <?= View::icon('imprimir') ?>Imprimir o guardar PDF
+  </a>
+  <a class="btn" href="<?= View::url('/clientes/estado?c=' . rawurlencode(AccountStatement::clientKey($i['client_name'], $i['client_tax_id']))) ?>" target="_blank" rel="noopener">
+    <?= View::icon('clientes') ?>Estado de cuenta del cliente
   </a>
   <?php if ($editable && $canEdit): ?>
     <a class="btn" href="<?= View::url('/facturas/' . $i['id'] . '/editar') ?>"><?= View::icon('editar') ?>Editar</a>

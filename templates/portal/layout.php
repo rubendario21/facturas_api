@@ -5,6 +5,7 @@ $nav = [];
 if ($user) {
     $nav['resumen'] = ['Resumen', '/resumen'];
     $nav['facturas'] = ['Facturas', '/facturas'];
+    $nav['clientes'] = ['Estados de cuenta', '/clientes'];
     if ($can('inventario')) {
         $nav['inventario'] = ['Inventario', '/inventario'];
     }

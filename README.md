@@ -256,6 +256,7 @@ php tests/api_test.php http://127.0.0.1:8080             # API: login, sincroniz
 php tests/portal_test.php http://127.0.0.1:8080          # portal: acceso, equipo, emisor, pagos (21)
 php tests/multi_business_test.php http://127.0.0.1:8080  # varios negocios, acceso web, facturar en la web (31)
 php tests/reports_test.php http://127.0.0.1:8080         # informes con cifras exactas y sus permisos
+php tests/statement_test.php http://127.0.0.1:8080       # estado de cuenta del cliente: agrupar, vencido, buscador (18)
 php tests/concurrency_test.php http://localhost/facturas_api/public  # pagos simultáneos (tras api_test)
 ```
 

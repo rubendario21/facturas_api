@@ -21,7 +21,8 @@
   document.addEventListener('click', (ev) => {
     const row = ev.target.closest('tr[data-href]');
     if (!row || ev.target.closest('a, button, form')) return;
-    window.location.href = row.dataset.href;
+    if (row.dataset.target === '_blank') window.open(row.dataset.href, '_blank', 'noopener');
+    else window.location.href = row.dataset.href;
   });
 
   // Avisos: los de éxito se cierran solos; los de error, al pulsar la X.

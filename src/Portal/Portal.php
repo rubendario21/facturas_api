@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Portal;
 
+use App\AccountStatement;
 use App\ApiException;
 use App\Auth;
 use App\BusinessService;
@@ -86,6 +87,8 @@ final class Portal
             ['GET', "#^/facturas/$uuid/imprimir$#", fn($id) => $this->printInvoice($id), 'negocio'],
             ['POST', "#^/facturas/$uuid/pagos$#", fn($id) => $this->addPayment($id), 'pagos'],
             ['POST', "#^/facturas/$uuid/anular$#", fn($id) => $this->voidInvoice($id), 'anular'],
+            ['GET', '#^/clientes$#', fn() => $this->clients(), 'negocio'],
+            ['GET', '#^/clientes/estado$#', fn() => $this->printStatement(), 'negocio'],
             ['GET', "#^/pagos/$uuid/recibo$#", fn($id) => $this->printReceipt($id), 'negocio'],
             ['POST', "#^/pagos/$uuid/anular$#", fn($id) => $this->voidPayment($id), 'anular'],
 
@@ -661,6 +664,36 @@ final class Portal
             'payment' => $p,
             'invoice' => self::summarize($row, $payments),
             'previous' => $previous / 100,
+            'issuerRow' => $this->issuer,
+            'currency' => $this->issuer['currency'] ?? '$',
+        ], 'print');
+    }
+
+    // ------------------------------------------------------- estados de cuenta
+
+    /** Buscador de clientes para sacar su estado de cuenta. */
+    private function clients(): void
+    {
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $this->page('clients', 'Estados de cuenta', [
+            'clients' => AccountStatement::clients((int) $this->user['business_id'], $q),
+            'q' => $q,
+        ]);
+    }
+
+    /** Estado de cuenta de un cliente, listo para imprimir o guardar como PDF. */
+    private function printStatement(): void
+    {
+        $key = (string) ($_GET['c'] ?? '');
+        $statement = $key === '' ? null : AccountStatement::forClient((int) $this->user['business_id'], $key);
+        if ($statement === null) {
+            http_response_code(404);
+            $this->page('error', 'Cliente no encontrado', ['message' => 'No hay facturas vigentes de ese cliente.']);
+            return;
+        }
+        echo View::render('print_statement', [
+            'title' => 'Estado de cuenta ' . $statement['client']['name'],
+            'statement' => $statement,
             'issuerRow' => $this->issuer,
             'currency' => $this->issuer['currency'] ?? '$',
         ], 'print');
@@ -1370,6 +1403,7 @@ final class Portal
             // Sección marcada en la navegación.
             'section' => match ($template) {
                 'invoices', 'invoice', 'invoice_form' => 'facturas',
+                'clients' => 'clientes',
                 'reports', 'report' => 'informes',
                 'team', 'user_form' => 'equipo',
                 'roles', 'role_form' => 'roles',
