@@ -27,6 +27,13 @@ const viewer = ref<{ path: string; mime: string; title: string } | null>(null);
 const review = reactive<Record<number, { note: string; override: boolean; busy: boolean; error: string }>>({});
 const editing = ref<number | null>(null);
 const newEnd = ref('');
+const newPlan = ref<'monthly' | 'annual'>('monthly');
+
+function editPlan(b: BusinessSubscription) {
+    editing.value = b.id;
+    newEnd.value = b.ends_on ?? '';
+    newPlan.value = b.plan === 'annual' ? 'annual' : 'monthly';
+}
 // Descuento especial (negociación directa) del negocio que se está editando.
 const discountFor = ref<number | null>(null);
 const discount = reactive({ type: 'percent' as 'percent' | 'fixed', value: '', until: '', note: '', error: '' });
@@ -208,7 +215,13 @@ async function adjust(b: BusinessSubscription, changes: Record<string, unknown>)
                             </span>
                         </td>
                         <td><StatusBadge :status="b.status" /></td>
-                        <td>{{ b.plan === 'annual' ? 'Anual' : b.plan === 'monthly' ? 'Mensual' : '—' }}</td>
+                        <td>
+                            <select v-if="editing === b.id" v-model="newPlan" class="field btn-sm !w-32">
+                                <option value="monthly">Mensual</option>
+                                <option value="annual">Anual</option>
+                            </select>
+                            <template v-else>{{ b.plan === 'annual' ? 'Anual' : b.plan === 'monthly' ? 'Mensual' : '—' }}</template>
+                        </td>
                         <td>
                             <template v-if="editing === b.id">
                                 <input v-model="newEnd" type="date" class="field btn-sm !w-40" />
@@ -218,12 +231,12 @@ async function adjust(b: BusinessSubscription, changes: Record<string, unknown>)
                         <td>{{ fmtDateTime(b.last_paid_at) }}</td>
                         <td class="space-x-2 whitespace-nowrap text-right">
                             <template v-if="editing === b.id">
-                                <button class="btn-primary btn-sm" @click="adjust(b, { ends_on: newEnd })">Guardar</button>
+                                <button class="btn-primary btn-sm" @click="adjust(b, { plan: newPlan, ends_on: newEnd })">Guardar</button>
                                 <button class="btn-ghost btn-sm" @click="editing = null">Cancelar</button>
                             </template>
                             <template v-else>
                                 <button v-if="!b.exempt" class="btn-ghost btn-sm" @click="editDiscount(b)">Descuento</button>
-                                <button class="btn-ghost btn-sm" @click="editing = b.id; newEnd = b.ends_on ?? ''">Vencimiento</button>
+                                <button class="btn-ghost btn-sm" @click="editPlan(b)">Plan y vencimiento</button>
                                 <button class="btn-ghost btn-sm" @click="adjust(b, { exempt: !b.exempt })">{{ b.exempt ? 'Quitar exención' : 'Exentar' }}</button>
                             </template>
                         </td>
