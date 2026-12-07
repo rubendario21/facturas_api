@@ -1,43 +1,54 @@
 <?php
 use App\Legacy\Portal\View;
 
-$nav = [];
+// Menú con submenús. Cada entrada es un enlace [clave, texto, ruta] o un grupo
+// ['group' => texto, 'icon' => icono, 'items' => [enlaces]]. Un grupo con un
+// solo enlace se muestra como enlace suelto. Las rutas con '/app/' van al
+// módulo en Vue (suscripciones y planes) y se usan tal cual.
+$menu = [];
+$group = function (string $label, string $icon, array $items) use (&$menu): void {
+    $items = array_values(array_filter($items));
+    if (count($items) === 1) {
+        $menu[] = $items[0];
+    } elseif ($items) {
+        $menu[] = ['group' => $label, 'icon' => $icon, 'items' => $items];
+    }
+};
 if ($user) {
-    $nav['resumen'] = ['Resumen', '/resumen'];
-    $nav['facturas'] = ['Facturas', '/facturas'];
-    $nav['clientes'] = ['Estados de cuenta', '/clientes'];
-    if ($can('inventario')) {
-        $nav['inventario'] = ['Inventario', '/inventario'];
-    }
-    if ($can('compras') || $can('anular_compras')) {
-        $nav['compras'] = ['Compras', '/compras'];
-    }
+    $menu[] = ['resumen', 'Resumen', '/resumen'];
+    $group('Ventas', 'facturas', [
+        ['facturas', 'Facturas', '/facturas'],
+        ['clientes', 'Estados de cuenta', '/clientes'],
+    ]);
+    $group('Inventario', 'inventario', [
+        $can('inventario') ? ['inventario', 'Artículos', '/inventario'] : null,
+        $can('compras') || $can('anular_compras') ? ['compras', 'Compras', '/compras'] : null,
+    ]);
     if (!empty($user['reports'])) {
-        $nav['informes'] = ['Informes', '/informes'];
+        $menu[] = ['informes', 'Informes', '/informes'];
     }
 }
-if ($can('equipo')) {
-    $nav['equipo'] = ['Equipo', '/equipo'];
-}
-if ($can('roles')) {
-    $nav['roles'] = ['Roles', '/roles'];
-}
-if ($can('emisor')) {
-    $nav['emisor'] = ['Datos del emisor', '/emisor'];
-}
+$group('Administración', 'ajustes', [
+    $can('equipo') ? ['equipo', 'Equipo', '/equipo'] : null,
+    $can('roles') ? ['roles', 'Roles', '/roles'] : null,
+    $can('emisor') ? ['emisor', 'Datos del emisor', '/emisor'] : null,
+]);
 if ($isSuper) {
-    $nav['negocios'] = ['Negocios', '/negocios'];
-    // Módulo nuevo (Vue): suscripciones, planes y pagos.
-    $nav['suscripciones'] = ['Suscripciones', View::$root . '/app/plataforma/suscripciones'];
+    $group('Plataforma', 'negocios', [
+        ['negocios', 'Negocios', '/negocios'],
+        ['suscripciones', 'Suscripciones', View::$root . '/app/plataforma/suscripciones'],
+        ['planes', 'Planes y ofertas', View::$root . '/app/plataforma/planes'],
+    ]);
 }
 // Cualquier usuario del negocio paga la suscripción (si no está exento).
 if ($subscription !== null && !$subscription['exempt']) {
-    $nav['suscripcion'] = ['Mi suscripción', '/suscripcion'];
+    $menu[] = ['suscripcion', 'Mi suscripción', '/suscripcion'];
 }
 // Cuenta inactiva: los módulos se bloquean y solo queda la suscripción.
 if (!empty($blocked)) {
-    $nav = ['suscripcion' => ['Mi suscripción', '/suscripcion']];
+    $menu = [['suscripcion', 'Mi suscripción', '/suscripcion']];
 }
+$href = fn(string $path) => str_contains($path, '/app/') ? $e($path) : View::url($path);
 $initials = implode('', array_map(fn($p) => mb_strtoupper(mb_substr($p, 0, 1)),
     array_slice(array_values(array_filter(explode(' ', $account['name']))), 0, 2)));
 $roleLabel = $user === null ? 'Plataforma' : (string) $user['role_name'];
@@ -105,11 +116,26 @@ $roleLabel = $user === null ? 'Plataforma' : (string) $user['role_name'];
       <?php endif; ?>
     </div>
     <nav class="nav" aria-label="Secciones">
-      <?php foreach ($nav as $key => [$label, $path]): ?>
-        <a href="<?= str_contains($path, '/app/') ? $e($path) : View::url($path) ?>" class="nav__link<?= $section === $key ? ' is-active' : '' ?>"
-           <?= $section === $key ? 'aria-current="page"' : '' ?>>
-          <?= View::icon($key) ?><span><?= $e($label) ?></span>
-        </a>
+      <?php foreach ($menu as $entry): ?>
+        <?php if (isset($entry['group'])):
+            $open = in_array($section, array_column($entry['items'], 0), true); ?>
+          <details class="nav__group" <?= $open ? 'open' : '' ?>>
+            <summary class="nav__link nav__summary<?= $open ? ' has-active' : '' ?>">
+              <?= View::icon($entry['icon']) ?><span><?= $e($entry['group']) ?></span><?= View::icon('abajo') ?>
+            </summary>
+            <div class="nav__sub">
+              <?php foreach ($entry['items'] as [$key, $label, $path]): ?>
+                <a href="<?= $href($path) ?>" class="nav__link nav__link--sub<?= $section === $key ? ' is-active' : '' ?>"
+                   <?= $section === $key ? 'aria-current="page"' : '' ?>><span><?= $e($label) ?></span></a>
+              <?php endforeach; ?>
+            </div>
+          </details>
+        <?php else: [$key, $label, $path] = $entry; ?>
+          <a href="<?= $href($path) ?>" class="nav__link<?= $section === $key ? ' is-active' : '' ?>"
+             <?= $section === $key ? 'aria-current="page"' : '' ?>>
+            <?= View::icon($key) ?><span><?= $e($label) ?></span>
+          </a>
+        <?php endif; ?>
       <?php endforeach; ?>
     </nav>
     <div class="me">

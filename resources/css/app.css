@@ -14,7 +14,7 @@
     --color-paid: #1B8152;
     --color-pending: #A66C14;
     --color-overdue: #BD3C28;
-    --font-sans: ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+    --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
 }
 
 @utility card {
@@ -93,4 +93,71 @@ input[type='file'].field {
 
 @utility badge {
     @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+}
+
+/* Estructura igual a la del portal (/admin): barra lateral oscura con el
+   logo, menú con submenús y la cuenta abajo. ----------------------------- */
+.vd-shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
+.vd-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.vd-sidebar {
+    position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 28px;
+    padding: 20px 12px 14px; background: #0A1F4E; color: #FFFFFF;
+}
+.vd-sidebar :focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
+.vd-sidebar__logo { display: block; width: 168px; max-width: 80%; height: auto; margin: 2px 8px -10px; }
+.vd-sidebar__close { display: none; }
+.vd-brand { display: flex; flex-direction: column; min-width: 0; padding: 2px 8px; line-height: 1.3; }
+.vd-brand strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-brand span { color: #C5D0EE; font-size: 0.8125rem; }
+.vd-nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; }
+.vd-nav__link {
+    display: flex; width: 100%; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 8px;
+    color: #C5D0EE; font-weight: 500; text-align: left; cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+.vd-nav__link:hover { background: rgb(255 255 255 / 0.08); color: #FFFFFF; }
+.vd-nav__link.is-active { background: rgb(255 255 255 / 0.15); color: #FFFFFF; box-shadow: inset 3px 0 0 #F25C05; }
+.vd-nav__summary > span { flex: 1; }
+.vd-nav__summary.has-active { color: #FFFFFF; }
+.vd-nav__chevron { width: 16px; height: 16px; opacity: 0.7; transition: transform 160ms ease; }
+.vd-nav__chevron.is-open { transform: rotate(180deg); }
+.vd-nav__sub { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px 21px; padding-left: 12px; border-left: 1px solid rgb(255 255 255 / 0.14); }
+.vd-nav__link--sub { padding: 7px 10px; font-size: 0.9rem; }
+.vd-me { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.vd-me__card { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; color: #FFFFFF; }
+.vd-me__card:hover { background: rgb(255 255 255 / 0.08); }
+.vd-me__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.vd-me__text strong { font-weight: 600; font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-me__text span { color: #C5D0EE; font-size: 0.8125rem; }
+.vd-avatar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: rgb(255 255 255 / 0.15); font-weight: 600; font-size: 0.8125rem; }
+.vd-ghost {
+    display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 8px;
+    border: 1px solid rgb(255 255 255 / 0.14); border-radius: 8px; color: #C5D0EE; font-weight: 500; font-size: 0.8125rem; cursor: pointer;
+}
+.vd-ghost .vd-icon { width: 17px; height: 17px; }
+.vd-ghost:hover { color: #FFFFFF; background: rgb(255 255 255 / 0.08); }
+.vd-main { padding: 36px 44px 72px; max-width: 1240px; width: 100%; min-width: 0; }
+.vd-topbar, .vd-backdrop { display: none; }
+
+@media (max-width: 860px) {
+    .vd-shell { display: block; }
+    .vd-topbar {
+        position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 6px;
+        min-height: 56px; padding: 6px 16px 6px 6px; background: #0A1F4E; color: #FFFFFF;
+    }
+    .vd-topbar__menu { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; cursor: pointer; }
+    .vd-topbar__menu .vd-icon { width: 24px; height: 24px; }
+    .vd-topbar__title { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+    .vd-topbar__title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .vd-topbar__title span { font-size: 0.75rem; color: #C5D0EE; }
+    .vd-topbar__title b { color: #FEB501; }
+    .vd-backdrop { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.45); }
+    .vd-sidebar {
+        position: fixed; inset: 0 auto 0 0; z-index: 50; width: min(300px, 86vw); height: 100dvh; overflow-y: auto;
+        transform: translateX(-100%); transition: transform 240ms ease;
+    }
+    .vd-sidebar.is-open { transform: none; }
+    .vd-sidebar__close { display: block; position: absolute; top: 20px; right: 16px; color: #FFFFFF; opacity: 0.85; font-size: 1.1rem; cursor: pointer; }
+    .vd-nav__link { padding: 11px 10px; }
+    .vd-main { padding: 22px 16px 48px; }
 }

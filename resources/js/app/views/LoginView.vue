@@ -8,6 +8,7 @@ const username = ref('');
 const password = ref('');
 const error = ref('');
 const busy = ref(false);
+const logo = (document.getElementById('app')?.dataset.base ?? '') + '/assets/brand/logo.png';
 
 async function submit() {
     busy.value = true;
@@ -26,12 +27,10 @@ async function submit() {
 <template>
     <div class="grid min-h-screen place-items-center bg-ink px-4">
         <form class="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl" @submit.prevent="submit">
-            <div class="mb-6 flex items-center gap-3">
-                <span class="grid h-10 w-10 place-items-center rounded-xl bg-accent font-bold text-white">V</span>
-                <div>
-                    <h1 class="text-xl font-bold text-ink">Vendora</h1>
-                    <p class="text-sm text-muted">Entra con el mismo usuario de la app</p>
-                </div>
+            <div class="mb-6 flex flex-col items-center gap-2 text-center">
+                <img :src="logo" alt="Vendora" class="w-56 max-w-[80%]" />
+                <h1 class="sr-only">Vendora</h1>
+                <p class="text-sm text-muted">Entra con el mismo usuario de la app</p>
             </div>
             <label class="label" for="u">Usuario</label>
             <input id="u" v-model="username" class="field mb-4" autocomplete="username" required />
