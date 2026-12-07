@@ -89,7 +89,7 @@ onMounted(() => loadMe());
         <p v-if="error" class="card text-overdue">{{ error }}</p>
 
         <template v-if="sub">
-            <section class="card flex flex-wrap items-center gap-6">
+            <section class="card flex flex-wrap items-center gap-x-6 gap-y-4">
                 <div>
                     <p class="label">Estado</p>
                     <StatusBadge :status="sub.status" />
@@ -171,8 +171,8 @@ onMounted(() => loadMe());
                 <div class="card space-y-4">
                     <h2 class="font-semibold text-ink">2. Escanea el QR y paga</h2>
                     <PayQr v-if="data?.payment?.has_qr" path="/subscription/qr" />
-                    <div v-if="data?.payment?.key" class="flex items-center justify-between rounded-lg bg-paper px-4 py-3">
-                        <div>
+                    <div v-if="data?.payment?.key" class="flex items-center justify-between gap-3 rounded-lg bg-paper px-4 py-3">
+                        <div class="min-w-0 break-words">
                             <p class="label !mb-0">O paga por llave</p>
                             <p class="text-lg font-bold text-ink">{{ data.payment.key }}</p>
                             <p v-if="data.payment.holder" class="text-xs text-muted">{{ data.payment.holder }}</p>
@@ -196,32 +196,38 @@ onMounted(() => loadMe());
                 {{ sentMessage }}
             </p>
 
-            <section v-if="data?.payments?.length" class="card overflow-x-auto">
+            <section v-if="data?.payments?.length" class="card">
                 <h2 class="mb-3 font-semibold text-ink">Historial de pagos</h2>
-                <table class="w-full text-sm">
-                    <thead class="text-left text-xs uppercase text-muted">
-                        <tr><th class="py-2">Fecha</th><th>Plan</th><th class="text-right">Valor</th><th>Comprobante</th><th>Estado</th><th>Periodo</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                        <tr v-for="p in data.payments" :key="p.id" class="border-t border-line">
-                            <td class="py-2">{{ fmtDateTime(p.submitted_at) }}</td>
-                            <td>{{ p.plan_label }}</td>
-                            <td class="text-right font-semibold">{{ fmtMoney(p.amount_due) }}</td>
-                            <td><ReadBadge :status="p.read_status" :amount="p.read_amount" /></td>
-                            <td>
-                                {{ statusText[p.status] }}
-                                <p v-if="p.status === 'rejected' && p.process_note" class="text-xs text-overdue">{{ p.process_note }}</p>
-                            </td>
-                            <td class="text-xs text-muted">{{ p.period_start ? `${fmtDate(p.period_start)} – ${fmtDate(p.period_end)}` : '' }}</td>
-                            <td class="text-right">
-                                <button class="text-ink underline" @click="viewer = { path: `/subscription/payments/${p.id}/proof`, mime: p.proof_mime, title: 'Comprobante' }">Ver</button>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+                <!-- Tarjetas en el móvil, filas en pantallas anchas. -->
+                <div class="pay-row hidden border-b border-line pb-2 text-xs font-semibold uppercase tracking-wide text-muted xl:grid">
+                    <span>Fecha</span><span>Plan</span><span class="text-right">Valor</span><span>Comprobante</span><span>Estado</span><span>Periodo</span><span></span>
+                </div>
+                <ul class="divide-y divide-line">
+                    <li v-for="p in data.payments" :key="p.id" class="pay-row grid grid-cols-2 gap-x-3 gap-y-1 py-3 text-sm xl:items-center">
+                        <span class="text-muted xl:text-inherit">{{ fmtDateTime(p.submitted_at) }}</span>
+                        <span class="text-right xl:text-left">{{ p.plan_label }}</span>
+                        <span class="font-semibold text-ink xl:text-right">{{ fmtMoney(p.amount_due) }}</span>
+                        <span class="text-right xl:text-left"><ReadBadge :status="p.read_status" :amount="p.read_amount" /></span>
+                        <span>
+                            {{ statusText[p.status] }}
+                            <span v-if="p.status === 'rejected' && p.process_note" class="block text-xs text-overdue">{{ p.process_note }}</span>
+                        </span>
+                        <span class="text-right text-xs text-muted xl:text-left">{{ p.period_start ? `${fmtDate(p.period_start)} – ${fmtDate(p.period_end)}` : '' }}</span>
+                        <span class="col-span-2 xl:col-span-1 xl:text-right">
+                            <button class="btn-ghost btn-sm w-full xl:w-auto" @click="viewer = { path: `/subscription/payments/${p.id}/proof`, mime: p.proof_mime, title: 'Comprobante' }">Ver comprobante</button>
+                        </span>
+                    </li>
+                </ul>
             </section>
         </template>
 
         <FileViewer :path="viewer?.path ?? null" :mime="viewer?.mime ?? null" :title="viewer?.title ?? ''" @close="viewer = null" />
     </div>
 </template>
+
+<style scoped>
+/* Columnas del historial de pagos en pantallas anchas. */
+@media (min-width: 1280px) {
+    .pay-row { grid-template-columns: 9rem 6rem 7rem minmax(0, 1fr) 7rem 10rem auto; column-gap: 1rem; }
+}
+</style>

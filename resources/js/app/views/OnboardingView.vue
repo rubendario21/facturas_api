@@ -79,7 +79,7 @@ const fields: { key: keyof typeof form; label: string; type?: string; required?:
             </div>
             <p v-if="error" class="rounded-lg bg-overdue/10 px-3 py-2 text-sm text-overdue sm:col-span-2">{{ error }}</p>
             <div class="flex justify-end gap-2 sm:col-span-2">
-                <button class="btn-primary" :disabled="saving">{{ saving ? 'Guardando…' : 'Guardar y continuar' }}</button>
+                <button class="btn-primary w-full sm:w-auto" :disabled="saving">{{ saving ? 'Guardando…' : 'Guardar y continuar' }}</button>
             </div>
         </form>
     </div>

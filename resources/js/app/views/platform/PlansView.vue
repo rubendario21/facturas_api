@@ -98,20 +98,20 @@ const discountText = (o: Offer) => (o.discount_type === 'percent' ? `${o.discoun
         <div class="grid gap-6 lg:grid-cols-2">
             <form class="card space-y-4" @submit.prevent="saveSettings">
                 <h2 class="font-semibold text-ink">Precios y vencimiento</h2>
-                <div class="grid grid-cols-2 gap-4">
+                <div class="grid gap-4 sm:grid-cols-2">
                     <div><label class="label">Mensual ($)</label><input v-model="settings.monthly_price" type="number" min="0" step="any" class="field" /></div>
                     <div><label class="label">Anual ($)</label><input v-model="settings.annual_price" type="number" min="0" step="any" class="field" /></div>
                     <div><label class="label">Días de gracia</label><input v-model="settings.grace_days" type="number" min="0" max="60" class="field" /></div>
                     <div><label class="label">Avisar "por vencer" con (días)</label><input v-model="settings.warn_days" type="number" min="1" max="60" class="field" /></div>
                 </div>
                 <h2 class="pt-2 font-semibold text-ink">Pago por llave</h2>
-                <div class="grid grid-cols-2 gap-4">
+                <div class="grid gap-4 sm:grid-cols-2">
                     <div><label class="label">Llave</label><input v-model="settings.payment_key" class="field" placeholder="@minegocio o celular" /></div>
                     <div><label class="label">Titular</label><input v-model="settings.payment_holder" class="field" /></div>
                 </div>
                 <p v-if="msg.settings" class="text-sm text-paid">{{ msg.settings }}</p>
                 <p v-if="msg.settingsError" class="text-sm text-overdue">{{ msg.settingsError }}</p>
-                <button class="btn-primary">Guardar</button>
+                <button class="btn-primary w-full sm:w-auto">Guardar</button>
             </form>
 
             <div class="card space-y-4">
@@ -121,7 +121,7 @@ const discountText = (o: Offer) => (o.discount_type === 'percent' ? `${o.discoun
                     <button v-if="settings.has_qr" class="ml-2 text-ink underline" @click="showQr = true">Ver</button></p>
                 <input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" class="field"
                     @change="qrFile = ($event.target as HTMLInputElement).files?.[0] ?? null" />
-                <button class="btn-ghost" :disabled="!qrFile" @click="uploadQr">Subir QR</button>
+                <button class="btn-ghost w-full sm:w-auto" :disabled="!qrFile" @click="uploadQr">Subir QR</button>
                 <p v-if="msg.qr" class="text-sm text-muted">{{ msg.qr }}</p>
             </div>
         </div>
@@ -129,8 +129,8 @@ const discountText = (o: Offer) => (o.discount_type === 'percent' ? `${o.discoun
         <section class="card space-y-4">
             <h2 class="font-semibold text-ink">Ofertas por temporada</h2>
             <p class="text-sm text-muted">Se aplican en el próximo pago de cada negocio mientras estén vigentes. Si hay varias, se usa la de mayor descuento.</p>
-            <form class="grid gap-3 rounded-lg bg-paper p-4 md:grid-cols-4" @submit.prevent="saveOffer">
-                <div class="md:col-span-2"><label class="label">Nombre</label><input v-model="offer.name" class="field" placeholder="Ej.: Temporada navideña" required /></div>
+            <form class="grid gap-3 rounded-lg bg-paper p-4 sm:grid-cols-2 md:grid-cols-4" @submit.prevent="saveOffer">
+                <div class="sm:col-span-2"><label class="label">Nombre</label><input v-model="offer.name" class="field" placeholder="Ej.: Temporada navideña" required /></div>
                 <div><label class="label">Tipo</label>
                     <select v-model="offer.discount_type" class="field"><option value="percent">Porcentaje</option><option value="fixed">Valor fijo</option></select></div>
                 <div><label class="label">{{ offer.discount_type === 'percent' ? 'Descuento (%)' : 'Descuento ($)' }}</label>
@@ -142,34 +142,46 @@ const discountText = (o: Offer) => (o.discount_type === 'percent' ? `${o.discoun
                 <div><label class="label">Desde</label><input v-model="offer.starts_on" type="date" class="field" required /></div>
                 <div><label class="label">Hasta</label><input v-model="offer.ends_on" type="date" class="field" required /></div>
                 <label class="flex items-center gap-2 text-sm"><input v-model="offer.active" type="checkbox" /> Activa</label>
-                <p v-if="msg.offer" class="text-sm text-overdue md:col-span-3">{{ msg.offer }}</p>
-                <div class="flex justify-end gap-2 md:col-span-4">
-                    <button v-if="offer.id" type="button" class="btn-ghost" @click="Object.assign(offer, blank())">Cancelar</button>
-                    <button class="btn-primary">{{ offer.id ? 'Guardar cambios' : 'Crear oferta' }}</button>
+                <p v-if="msg.offer" class="text-sm text-overdue sm:col-span-2 md:col-span-4">{{ msg.offer }}</p>
+                <div class="flex justify-end gap-2 sm:col-span-2 md:col-span-4">
+                    <button v-if="offer.id" type="button" class="btn-ghost flex-1 sm:flex-none" @click="Object.assign(offer, blank())">Cancelar</button>
+                    <button class="btn-primary flex-1 sm:flex-none">{{ offer.id ? 'Guardar cambios' : 'Crear oferta' }}</button>
                 </div>
             </form>
-            <table class="w-full text-sm">
-                <thead class="text-left text-xs uppercase text-muted">
-                    <tr><th class="py-2">Oferta</th><th>Descuento</th><th>Para</th><th>Plan</th><th>Vigencia</th><th></th></tr>
-                </thead>
-                <tbody>
-                    <tr v-for="o in offers" :key="o.id" class="border-t border-line">
-                        <td class="py-2 font-medium">{{ o.name }}
-                            <span v-if="o.current" class="badge ml-1 bg-paid/10 text-paid">Vigente</span>
-                            <span v-else-if="!o.active" class="badge ml-1 bg-slate-200 text-slate-600">Pausada</span>
-                        </td>
-                        <td>{{ discountText(o) }}</td>
-                        <td>{{ appliesText[o.applies_to] }}</td>
-                        <td>{{ planText[o.plan] }}</td>
-                        <td>{{ fmtDate(o.starts_on) }} – {{ fmtDate(o.ends_on) }}</td>
-                        <td class="space-x-2 text-right"><button class="text-ink underline" @click="edit(o)">Editar</button>
-                            <button class="text-overdue underline" @click="remove(o)">Eliminar</button></td>
-                    </tr>
-                    <tr v-if="!offers.length"><td colspan="6" class="py-4 text-center text-muted">Aún no hay ofertas.</td></tr>
-                </tbody>
-            </table>
+
+            <!-- Ofertas: tarjetas en el móvil, filas en pantallas anchas. -->
+            <div class="offer-row hidden border-b border-line pb-2 text-xs font-semibold uppercase tracking-wide text-muted xl:grid">
+                <span>Oferta</span><span>Descuento</span><span>Para</span><span>Plan</span><span>Vigencia</span><span></span>
+            </div>
+            <ul class="divide-y divide-line">
+                <li v-for="o in offers" :key="o.id" class="offer-row grid gap-2 py-3 text-sm xl:items-center">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-semibold text-ink">{{ o.name }}</span>
+                        <span v-if="o.current" class="badge bg-paid/10 text-paid">Vigente</span>
+                        <span v-else-if="!o.active" class="badge bg-slate-200 text-slate-600">Pausada</span>
+                    </div>
+                    <dl class="grid grid-cols-2 gap-2 xl:contents">
+                        <div><dt class="text-xs text-muted xl:hidden">Descuento</dt><dd class="font-medium">{{ discountText(o) }}</dd></div>
+                        <div><dt class="text-xs text-muted xl:hidden">Para</dt><dd>{{ appliesText[o.applies_to] }}</dd></div>
+                        <div><dt class="text-xs text-muted xl:hidden">Plan</dt><dd>{{ planText[o.plan] }}</dd></div>
+                        <div><dt class="text-xs text-muted xl:hidden">Vigencia</dt><dd>{{ fmtDate(o.starts_on) }} – {{ fmtDate(o.ends_on) }}</dd></div>
+                    </dl>
+                    <div class="flex gap-2 xl:justify-end">
+                        <button class="btn-ghost btn-sm flex-1 xl:flex-none" @click="edit(o)">Editar</button>
+                        <button class="btn-danger btn-sm flex-1 xl:flex-none" @click="remove(o)">Eliminar</button>
+                    </div>
+                </li>
+                <li v-if="!offers.length" class="py-4 text-center text-sm text-muted">Aún no hay ofertas.</li>
+            </ul>
         </section>
 
         <FileViewer :path="showQr ? '/platform/subscription-settings/qr' : null" :mime="settings.qr_mime" title="QR del banco" @close="showQr = false" />
     </div>
 </template>
+
+<style scoped>
+/* Columnas de la lista de ofertas en pantallas anchas. */
+@media (min-width: 1280px) {
+    .offer-row { grid-template-columns: minmax(0, 1.5fr) 7rem 8rem 8rem 11rem auto; column-gap: 1rem; }
+}
+</style>

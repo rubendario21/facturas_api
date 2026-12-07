@@ -24,11 +24,11 @@ onBeforeUnmount(() => url.value && URL.revokeObjectURL(url.value));
 </script>
 
 <template>
-    <div v-if="path" class="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" @click.self="emit('close')">
+    <div v-if="path" class="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-2 sm:p-4" @click.self="emit('close')">
         <div class="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
-            <div class="flex items-center justify-between border-b border-line px-4 py-3">
-                <h3 class="font-semibold text-ink">{{ title }}</h3>
-                <div class="flex gap-2">
+            <div class="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+                <h3 class="min-w-0 truncate font-semibold text-ink">{{ title }}</h3>
+                <div class="flex shrink-0 gap-2">
                     <a v-if="url" :href="url" target="_blank" class="btn-ghost btn-sm">Abrir aparte</a>
                     <button class="btn-ghost btn-sm" @click="emit('close')">Cerrar</button>
                 </div>

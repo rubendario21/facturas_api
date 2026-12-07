@@ -190,89 +190,107 @@ async function adjust(b: BusinessSubscription, changes: Record<string, unknown>)
             </article>
         </section>
 
-        <section class="card overflow-x-auto">
-            <div class="mb-3 flex flex-wrap items-center gap-2">
-                <h2 class="mr-auto text-lg font-semibold text-ink">Negocios</h2>
-                <input v-model="search" type="search" class="field !w-56" placeholder="Buscar negocio" />
-                <div class="segmented" role="radiogroup" aria-label="Filtrar por estado">
-                    <button v-for="f in filters" :key="f.value" type="button" role="radio" :aria-checked="filter === f.value"
-                        class="segment" :class="{ 'segment-active': filter === f.value }" @click="filter = f.value">{{ f.label }}</button>
+        <section class="card !p-0">
+            <div class="flex flex-col gap-3 border-b border-line p-4 sm:p-5 lg:flex-row lg:items-center">
+                <h2 class="text-lg font-semibold text-ink lg:mr-auto">Negocios</h2>
+                <input v-model="search" type="search" class="field lg:!w-56" placeholder="Buscar negocio" />
+                <div class="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
+                    <div class="segmented !flex-nowrap" role="radiogroup" aria-label="Filtrar por estado">
+                        <button v-for="f in filters" :key="f.value" type="button" role="radio" :aria-checked="filter === f.value"
+                            class="segment shrink-0" :class="{ 'segment-active': filter === f.value }" @click="filter = f.value">{{ f.label }}</button>
+                    </div>
                 </div>
             </div>
-            <table class="w-full text-sm">
-                <thead class="text-left text-xs uppercase text-muted">
-                    <tr><th class="py-2">Negocio</th><th>Estado</th><th>Plan</th><th>Vence</th><th>Último pago</th><th class="text-right">Acciones</th></tr>
-                </thead>
-                <tbody>
-                    <template v-for="b in rows" :key="b.id">
-                    <tr class="border-t border-line align-top">
-                        <td class="py-2 font-medium">
-                            {{ b.name }}
-                            <span v-if="!b.business_active" class="badge ml-1 bg-slate-200 text-slate-600">Desactivado</span>
-                            <span v-if="b.pending_payments" class="badge ml-1 bg-accent/10 text-accent">Pago por revisar</span>
-                            <span v-if="b.special_discount" class="badge ml-1 bg-paid/10 text-paid" :title="b.special_discount.note">
-                                −{{ b.special_discount.label }} especial{{ b.special_discount.until ? ' · hasta ' + fmtDate(b.special_discount.until) : '' }}
-                            </span>
-                        </td>
-                        <td><StatusBadge :status="b.status" /></td>
-                        <td>
-                            <select v-if="editing === b.id" v-model="newPlan" class="field btn-sm !w-32">
+
+            <!-- Encabezado de columnas: solo en pantallas anchas. -->
+            <div class="sub-row hidden border-b border-line px-5 py-2 text-xs font-semibold uppercase tracking-wide text-muted xl:grid">
+                <span>Negocio</span><span>Estado</span><span>Plan</span><span>Vence</span><span>Último pago</span><span class="text-right">Acciones</span>
+            </div>
+
+            <ul>
+                <li v-for="b in rows" :key="b.id" class="border-b border-line last:border-0">
+                    <!-- En el móvil cada negocio es una tarjeta; en pantallas anchas, una fila. -->
+                    <div class="sub-row grid gap-3 p-4 sm:px-5 xl:items-center">
+                        <div class="flex items-start justify-between gap-3 xl:block">
+                            <div class="min-w-0">
+                                <p class="font-semibold text-ink">{{ b.name }}</p>
+                                <div class="mt-1 flex flex-wrap gap-1">
+                                    <span v-if="!b.business_active" class="badge bg-slate-200 text-slate-600">Desactivado</span>
+                                    <span v-if="b.pending_payments" class="badge bg-accent/10 text-accent">Pago por revisar</span>
+                                    <span v-if="b.special_discount" class="badge bg-paid/10 text-paid" :title="b.special_discount.note">
+                                        −{{ b.special_discount.label }} especial{{ b.special_discount.until ? ' · hasta ' + fmtDate(b.special_discount.until) : '' }}
+                                    </span>
+                                </div>
+                            </div>
+                            <span class="shrink-0 xl:hidden"><StatusBadge :status="b.status" /></span>
+                        </div>
+                        <span class="hidden xl:block"><StatusBadge :status="b.status" /></span>
+                        <dl class="grid grid-cols-3 gap-2 text-sm xl:contents">
+                            <div><dt class="text-xs text-muted xl:hidden">Plan</dt>
+                                <dd>{{ b.plan === 'annual' ? 'Anual' : b.plan === 'monthly' ? 'Mensual' : '—' }}</dd></div>
+                            <div><dt class="text-xs text-muted xl:hidden">Vence</dt>
+                                <dd>{{ fmtDate(b.ends_on) }}<span v-if="!b.exempt && b.ends_on" class="block text-xs text-muted">{{ daysText(b.days_left) }}</span></dd></div>
+                            <div><dt class="text-xs text-muted xl:hidden">Último pago</dt>
+                                <dd>{{ fmtDateTime(b.last_paid_at) }}</dd></div>
+                        </dl>
+                        <div class="flex flex-wrap gap-2 xl:justify-end">
+                            <button v-if="!b.exempt" class="btn-ghost btn-sm flex-1 xl:flex-none" @click="editDiscount(b)">Descuento</button>
+                            <button class="btn-ghost btn-sm flex-1 xl:flex-none" @click="editing === b.id ? (editing = null) : editPlan(b)">Plan y vencimiento</button>
+                            <button class="btn-ghost btn-sm flex-1 xl:flex-none" @click="adjust(b, { exempt: !b.exempt })">{{ b.exempt ? 'Quitar exención' : 'Exentar' }}</button>
+                        </div>
+                    </div>
+
+                    <form v-if="editing === b.id" class="grid gap-3 bg-paper/60 p-4 sm:grid-cols-[10rem_12rem_auto] sm:items-end sm:px-5"
+                        @submit.prevent="adjust(b, { plan: newPlan, ends_on: newEnd })">
+                        <label><span class="label">Plan</span>
+                            <select v-model="newPlan" class="field">
                                 <option value="monthly">Mensual</option>
                                 <option value="annual">Anual</option>
-                            </select>
-                            <template v-else>{{ b.plan === 'annual' ? 'Anual' : b.plan === 'monthly' ? 'Mensual' : '—' }}</template>
-                        </td>
-                        <td>
-                            <template v-if="editing === b.id">
-                                <input v-model="newEnd" type="date" class="field btn-sm !w-40" />
-                            </template>
-                            <template v-else>{{ fmtDate(b.ends_on) }} <p class="text-xs text-muted">{{ b.exempt ? '' : daysText(b.days_left) }}</p></template>
-                        </td>
-                        <td>{{ fmtDateTime(b.last_paid_at) }}</td>
-                        <td class="space-x-2 whitespace-nowrap text-right">
-                            <template v-if="editing === b.id">
-                                <button class="btn-primary btn-sm" @click="adjust(b, { plan: newPlan, ends_on: newEnd })">Guardar</button>
-                                <button class="btn-ghost btn-sm" @click="editing = null">Cancelar</button>
-                            </template>
-                            <template v-else>
-                                <button v-if="!b.exempt" class="btn-ghost btn-sm" @click="editDiscount(b)">Descuento</button>
-                                <button class="btn-ghost btn-sm" @click="editPlan(b)">Plan y vencimiento</button>
-                                <button class="btn-ghost btn-sm" @click="adjust(b, { exempt: !b.exempt })">{{ b.exempt ? 'Quitar exención' : 'Exentar' }}</button>
-                            </template>
-                        </td>
-                    </tr>
-                    <tr v-if="discountFor === b.id" class="bg-paper/60">
-                        <td colspan="6" class="px-3 py-4">
-                            <form class="grid items-end gap-3 sm:grid-cols-[auto_8rem_10rem_1fr_auto]" @submit.prevent="saveDiscount(b)">
-                                <div>
-                                    <p class="label">Descuento especial</p>
-                                    <div class="segmented">
-                                        <button type="button" class="segment" :class="{ 'segment-active': discount.type === 'percent' }" @click="discount.type = 'percent'">%</button>
-                                        <button type="button" class="segment" :class="{ 'segment-active': discount.type === 'fixed' }" @click="discount.type = 'fixed'">$ fijo</button>
-                                    </div>
+                            </select></label>
+                        <label><span class="label">Vence</span>
+                            <input v-model="newEnd" type="date" class="field" /></label>
+                        <div class="flex gap-2">
+                            <button class="btn-primary flex-1 sm:flex-none">Guardar</button>
+                            <button type="button" class="btn-ghost flex-1 sm:flex-none" @click="editing = null">Cancelar</button>
+                        </div>
+                    </form>
+
+                    <div v-if="discountFor === b.id" class="bg-paper/60 p-4 sm:px-5">
+                        <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[auto_8rem_10rem_1fr_auto]" @submit.prevent="saveDiscount(b)">
+                            <div>
+                                <p class="label">Descuento especial</p>
+                                <div class="segmented">
+                                    <button type="button" class="segment" :class="{ 'segment-active': discount.type === 'percent' }" @click="discount.type = 'percent'">%</button>
+                                    <button type="button" class="segment" :class="{ 'segment-active': discount.type === 'fixed' }" @click="discount.type = 'fixed'">$ fijo</button>
                                 </div>
-                                <label><span class="label">{{ discount.type === 'percent' ? 'Porcentaje' : 'Valor ($)' }}</span>
-                                    <input v-model="discount.value" type="number" min="0" :max="discount.type === 'percent' ? 100 : undefined" step="any" required class="field" /></label>
-                                <label><span class="label">Hasta (opcional)</span>
-                                    <input v-model="discount.until" type="date" class="field" /></label>
-                                <label><span class="label">Nota (motivo de la negociación)</span>
-                                    <input v-model="discount.note" maxlength="255" class="field" placeholder="Ej.: cliente referido, pago anticipado" /></label>
-                                <div class="flex gap-2">
-                                    <button class="btn-primary">Guardar</button>
-                                    <button v-if="b.special_discount" type="button" class="btn-danger" @click="saveDiscount(b, true)">Quitar</button>
-                                    <button type="button" class="btn-ghost" @click="discountFor = null">Cancelar</button>
-                                </div>
-                            </form>
-                            <p class="mt-2 text-xs text-muted">Se suma al descuento de la oferta vigente (se aplica sobre lo que queda) en los próximos pagos de este negocio. Sin fecha, no vence.</p>
-                            <p v-if="discount.error" class="mt-2 text-sm text-overdue">{{ discount.error }}</p>
-                        </td>
-                    </tr>
-                    </template>
-                    <tr v-if="!rows.length"><td colspan="6" class="py-6 text-center text-muted">No hay negocios en este filtro.</td></tr>
-                </tbody>
-            </table>
+                            </div>
+                            <label><span class="label">{{ discount.type === 'percent' ? 'Porcentaje' : 'Valor ($)' }}</span>
+                                <input v-model="discount.value" type="number" inputmode="decimal" min="0" :max="discount.type === 'percent' ? 100 : undefined" step="any" required class="field" /></label>
+                            <label><span class="label">Hasta (opcional)</span>
+                                <input v-model="discount.until" type="date" class="field" /></label>
+                            <label><span class="label">Nota (motivo de la negociación)</span>
+                                <input v-model="discount.note" maxlength="255" class="field" placeholder="Ej.: cliente referido, pago anticipado" /></label>
+                            <div class="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-1">
+                                <button class="btn-primary flex-1 xl:flex-none">Guardar</button>
+                                <button v-if="b.special_discount" type="button" class="btn-danger flex-1 xl:flex-none" @click="saveDiscount(b, true)">Quitar</button>
+                                <button type="button" class="btn-ghost flex-1 xl:flex-none" @click="discountFor = null">Cancelar</button>
+                            </div>
+                        </form>
+                        <p class="mt-2 text-xs text-muted">Se suma al descuento de la oferta vigente (se aplica sobre lo que queda) en los próximos pagos de este negocio. Sin fecha, no vence.</p>
+                        <p v-if="discount.error" class="mt-2 text-sm text-overdue">{{ discount.error }}</p>
+                    </div>
+                </li>
+                <li v-if="!rows.length" class="p-6 text-center text-sm text-muted">No hay negocios en este filtro.</li>
+            </ul>
         </section>
 
         <FileViewer :path="viewer?.path ?? null" :mime="viewer?.mime ?? null" :title="viewer?.title ?? ''" @close="viewer = null" />
     </div>
 </template>
+
+<style scoped>
+/* Columnas de la fila de negocios en pantallas anchas. */
+@media (min-width: 1280px) {
+    .sub-row { grid-template-columns: minmax(0, 1.6fr) 8rem 6rem 9rem 10rem minmax(0, 1.8fr); column-gap: 1rem; }
+}
+</style>
