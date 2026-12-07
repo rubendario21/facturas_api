@@ -213,10 +213,92 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   KEY ix_attempts (ip, username, created_at)
 ) ENGINE=InnoDB;
 
+-- Suscripciones de la plataforma (ver App\Domain\SubscriptionService).
+-- Configuración única: precios, días de gracia y datos para pagar por llave.
+CREATE TABLE IF NOT EXISTS subscription_settings (
+  id              TINYINT UNSIGNED PRIMARY KEY,
+  monthly_price   DECIMAL(12,2) NOT NULL DEFAULT 0,
+  annual_price    DECIMAL(12,2) NOT NULL DEFAULT 0,
+  grace_days      SMALLINT UNSIGNED NOT NULL DEFAULT 3,
+  warn_days       SMALLINT UNSIGNED NOT NULL DEFAULT 7,
+  payment_key     VARCHAR(120) NOT NULL DEFAULT '',
+  payment_holder  VARCHAR(150) NOT NULL DEFAULT '',
+  qr_path         VARCHAR(255) NULL,
+  qr_mime         VARCHAR(60) NULL,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+INSERT IGNORE INTO subscription_settings (id) VALUES (1);
+
+-- Ofertas por temporada: descuento sobre el próximo pago de los negocios.
+CREATE TABLE IF NOT EXISTS subscription_offers (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name            VARCHAR(120) NOT NULL,
+  discount_type   ENUM('percent','fixed') NOT NULL DEFAULT 'percent',
+  discount_value  DECIMAL(12,2) NOT NULL,
+  applies_to      ENUM('all','new','existing') NOT NULL DEFAULT 'all',
+  plan            ENUM('both','monthly','annual') NOT NULL DEFAULT 'both',
+  starts_on       DATE NOT NULL,
+  ends_on         DATE NOT NULL,
+  active          TINYINT(1) NOT NULL DEFAULT 1,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Suscripción de cada negocio. Sin fila (o sin ends_on) = cliente nuevo sin activar.
+CREATE TABLE IF NOT EXISTS subscriptions (
+  business_id         INT UNSIGNED PRIMARY KEY,
+  plan                ENUM('monthly','annual') NULL,
+  ends_on             DATE NULL,
+  exempt              TINYINT(1) NOT NULL DEFAULT 0,
+  activated_at        DATETIME NULL,
+  -- Recién activado: su administrador debe completar los datos del negocio.
+  onboarding_pending  TINYINT(1) NOT NULL DEFAULT 0,
+  -- Descuento especial negociado con este negocio. Se suma al de la oferta
+  -- vigente (se aplica sobre lo que queda). Sin fecha: no vence.
+  special_type        ENUM('percent','fixed') NULL,
+  special_value       DECIMAL(12,2) NULL,
+  special_until       DATE NULL,
+  special_note        VARCHAR(255) NOT NULL DEFAULT '',
+  created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_subscriptions_business FOREIGN KEY (business_id) REFERENCES businesses(id)
+) ENGINE=InnoDB;
+
+-- Pagos de suscripción por llave, con comprobante obligatorio y lectura del valor.
+CREATE TABLE IF NOT EXISTS subscription_payments (
+  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  business_id      INT UNSIGNED NOT NULL,
+  plan             ENUM('monthly','annual') NOT NULL,
+  base_amount      DECIMAL(12,2) NOT NULL,
+  discount_amount  DECIMAL(12,2) NOT NULL DEFAULT 0,
+  amount_due       DECIMAL(12,2) NOT NULL,
+  offer_id         INT UNSIGNED NULL,
+  offer_name       VARCHAR(120) NULL,
+  -- Parte de discount_amount que viene del descuento especial del negocio.
+  special_amount   DECIMAL(12,2) NOT NULL DEFAULT 0,
+  is_new_client    TINYINT(1) NOT NULL DEFAULT 0,
+  proof_path       VARCHAR(255) NOT NULL,
+  proof_mime       VARCHAR(60) NOT NULL,
+  -- Lectura automática del comprobante: match | mismatch | unreadable | error.
+  read_status      VARCHAR(20) NOT NULL,
+  read_amount      DECIMAL(12,2) NULL,
+  read_detail      VARCHAR(500) NOT NULL DEFAULT '',
+  status           ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  submitted_by     INT UNSIGNED NOT NULL,
+  submitted_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  processed_by     INT UNSIGNED NULL,
+  processed_at     DATETIME NULL,
+  process_note     VARCHAR(255) NOT NULL DEFAULT '',
+  period_start     DATE NULL,
+  period_end       DATE NULL,
+  KEY ix_subpay_business (business_id, submitted_at),
+  KEY ix_subpay_status (status, submitted_at),
+  CONSTRAINT fk_subpay_business FOREIGN KEY (business_id) REFERENCES businesses(id)
+) ENGINE=InnoDB;
+
 -- Migraciones aplicadas (ver database/migrate.php). Una instalación nueva ya
 -- incluye todas.
 CREATE TABLE IF NOT EXISTS schema_migrations (
   id          VARCHAR(80) PRIMARY KEY,
   applied_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_migrations (id) VALUES ('002_multi_negocio'), ('003_anulaciones'), ('004_permiso_anular'), ('005_permiso_informes'), ('006_roles'), ('007_inventario');
+INSERT IGNORE INTO schema_migrations (id) VALUES ('002_multi_negocio'), ('003_anulaciones'), ('004_permiso_anular'), ('005_permiso_informes'), ('006_roles'), ('007_inventario'), ('008_suscripciones'), ('009_descuento_especial');

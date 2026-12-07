@@ -1,0 +1,265 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import { api } from '../../api';
+import { loadMe } from '../../session';
+import { daysText, fmtDate, fmtDateTime, fmtMoney } from '../../format';
+import type { BusinessSubscription, Overview, SubscriptionPayment, SubscriptionStatus } from '../../types';
+import StatusBadge from '../../components/StatusBadge.vue';
+import ReadBadge from '../../components/ReadBadge.vue';
+import FileViewer from '../../components/FileViewer.vue';
+
+const overview = ref<Overview | null>(null);
+const pending = ref<SubscriptionPayment[]>([]);
+const error = ref('');
+const notice = ref('');
+type Filter = 'todas' | 'activas' | 'por_vencer' | 'inactivas' | 'exentas';
+const filter = ref<Filter>('todas');
+const filters: { value: Filter; label: string }[] = [
+    { value: 'todas', label: 'Todas' },
+    { value: 'activas', label: 'Activas' },
+    { value: 'por_vencer', label: 'Por vencer' },
+    { value: 'inactivas', label: 'Inactivas' },
+    { value: 'exentas', label: 'Exentas' },
+];
+const search = ref('');
+const viewer = ref<{ path: string; mime: string; title: string } | null>(null);
+// Por pago: nota, confirmación manual y si se está procesando.
+const review = reactive<Record<number, { note: string; override: boolean; busy: boolean; error: string }>>({});
+const editing = ref<number | null>(null);
+const newEnd = ref('');
+// Descuento especial (negociación directa) del negocio que se está editando.
+const discountFor = ref<number | null>(null);
+const discount = reactive({ type: 'percent' as 'percent' | 'fixed', value: '', until: '', note: '', error: '' });
+
+function editDiscount(b: BusinessSubscription) {
+    discountFor.value = discountFor.value === b.id ? null : b.id;
+    const d = b.special_discount;
+    Object.assign(discount, { type: d?.type ?? 'percent', value: d ? String(d.value) : '', until: d?.until ?? '', note: d?.note ?? '', error: '' });
+}
+
+async function saveDiscount(b: BusinessSubscription, remove = false) {
+    discount.error = '';
+    try {
+        await api('PATCH', `/platform/subscriptions/${b.id}`, {
+            special_discount: remove ? null : { type: discount.type, value: Number(discount.value), until: discount.until || null, note: discount.note },
+        });
+        discountFor.value = null;
+        notice.value = remove ? `Se quitó el descuento especial de ${b.name}.` : `Descuento especial guardado para ${b.name}. Se aplica desde su próximo pago.`;
+        await load();
+    } catch (e) {
+        discount.error = (e as Error).message;
+    }
+}
+
+async function load() {
+    try {
+        const [o, p] = await Promise.all([
+            api<Overview>('GET', '/platform/subscriptions'),
+            api<{ payments: SubscriptionPayment[] }>('GET', '/platform/payments?status=pending'),
+        ]);
+        overview.value = o;
+        pending.value = p.payments;
+        for (const pay of p.payments) review[pay.id] ??= { note: '', override: false, busy: false, error: '' };
+    } catch (e) {
+        error.value = (e as Error).message;
+    }
+}
+onMounted(load);
+
+const groups: Record<string, SubscriptionStatus[]> = {
+    activas: ['activa', 'por_vencer'],
+    por_vencer: ['por_vencer', 'en_gracia'],
+    inactivas: ['vencida', 'nueva', 'en_gracia'],
+    exentas: ['exenta'],
+};
+const rows = computed<BusinessSubscription[]>(() => {
+    const q = search.value.trim().toLowerCase();
+    return (overview.value?.businesses ?? [])
+        .filter((b) => filter.value === 'todas' || groups[filter.value].includes(b.status))
+        .filter((b) => !q || b.name.toLowerCase().includes(q))
+        .sort((a, b) => (a.days_left ?? 99999) - (b.days_left ?? 99999));
+});
+
+async function process(p: SubscriptionPayment) {
+    const r = review[p.id];
+    r.busy = true;
+    r.error = '';
+    try {
+        const res = await api<{ subscription: { ends_on: string } }>('POST', `/platform/payments/${p.id}/process`,
+            { override: r.override, note: r.note });
+        notice.value = `${p.business_name}: pago procesado. ${p.is_new_client ? 'Cuenta activada' : 'Suscripción renovada'} hasta el ${fmtDate(res.subscription.ends_on)}.`;
+        await load();
+    } catch (e) {
+        r.error = (e as Error).message;
+    } finally {
+        r.busy = false;
+    }
+}
+
+async function reject(p: SubscriptionPayment) {
+    const r = review[p.id];
+    if (!r.note.trim()) {
+        r.error = 'Escribe en la nota el motivo del rechazo; el cliente lo verá.';
+        return;
+    }
+    r.busy = true;
+    try {
+        await api('POST', `/platform/payments/${p.id}/reject`, { note: r.note });
+        notice.value = `${p.business_name}: pago rechazado.`;
+        await load();
+    } catch (e) {
+        r.error = (e as Error).message;
+    } finally {
+        r.busy = false;
+    }
+}
+
+async function adjust(b: BusinessSubscription, changes: Record<string, unknown>) {
+    try {
+        await api('PATCH', `/platform/subscriptions/${b.id}`, changes);
+        editing.value = null;
+        // Por si cambió el negocio propio (menú "Mi suscripción").
+        await Promise.all([load(), loadMe()]);
+    } catch (e) {
+        error.value = (e as Error).message;
+    }
+}
+</script>
+
+<template>
+    <div class="space-y-6">
+        <h1 class="text-2xl font-bold text-ink">Suscripciones</h1>
+        <p v-if="error" class="card text-overdue">{{ error }}</p>
+        <p v-if="notice" class="rounded-xl bg-paid/10 p-3 text-sm text-paid">{{ notice }}</p>
+
+        <section v-if="overview" class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <button class="card text-left" @click="filter = 'activas'">
+                <p class="label">Activas</p><p class="text-3xl font-bold text-paid">{{ overview.summary.active }}</p>
+            </button>
+            <button class="card text-left" @click="filter = 'por_vencer'">
+                <p class="label">Por vencer</p><p class="text-3xl font-bold text-pending">{{ overview.summary.expiring }}</p>
+            </button>
+            <button class="card text-left" @click="filter = 'inactivas'">
+                <p class="label">Inactivas</p><p class="text-3xl font-bold text-overdue">{{ overview.summary.inactive }}</p>
+                <p class="text-xs text-muted">{{ overview.summary.by_status.vencida }} vencidas · {{ overview.summary.by_status.nueva }} nuevas · {{ overview.summary.by_status.en_gracia }} en gracia</p>
+            </button>
+            <a href="#pagos" class="card">
+                <p class="label">Pagos por revisar</p><p class="text-3xl font-bold text-accent">{{ overview.summary.pending_payments }}</p>
+            </a>
+        </section>
+
+        <section id="pagos" class="space-y-3">
+            <h2 class="text-lg font-semibold text-ink">Pagos por revisar</h2>
+            <p v-if="!pending.length" class="card text-sm text-muted">No hay pagos pendientes.</p>
+            <article v-for="p in pending" :key="p.id" class="card grid gap-4 md:grid-cols-[1fr_auto]">
+                <div class="space-y-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="font-semibold text-ink">{{ p.business_name }}</h3>
+                        <span v-if="p.is_new_client" class="badge bg-ink-soft text-ink">Cliente nuevo</span>
+                        <span class="text-sm text-muted">· {{ p.plan_label }} · enviado por {{ p.submitted_by }} el {{ fmtDateTime(p.submitted_at) }}</span>
+                    </div>
+                    <p class="text-sm">
+                        Valor a pagar: <strong>{{ fmtMoney(p.amount_due) }}</strong>
+                        <span v-if="p.discount_amount > 0" class="text-muted"> ({{ fmtMoney(p.base_amount) }} − {{ fmtMoney(p.discount_amount) }} {{ p.offer_name }})</span>
+                    </p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <ReadBadge :status="p.read_status" :amount="p.read_amount" />
+                        <span v-if="p.read_detail" class="text-xs text-muted">{{ p.read_detail }}</span>
+                    </div>
+                    <input v-model="review[p.id].note" class="field" placeholder="Nota (obligatoria para rechazar o confirmar a mano)" />
+                    <label v-if="p.read_status !== 'match'" class="flex items-center gap-2 text-sm">
+                        <input v-model="review[p.id].override" type="checkbox" />
+                        Revisé el comprobante y el valor es correcto (confirmar a mano)
+                    </label>
+                    <p v-if="review[p.id].error" class="text-sm text-overdue">{{ review[p.id].error }}</p>
+                </div>
+                <div class="flex flex-row flex-wrap items-start gap-2 md:flex-col">
+                    <button class="btn-ghost w-full" @click="viewer = { path: `/platform/payments/${p.id}/proof`, mime: p.proof_mime, title: `Comprobante · ${p.business_name}` }">Ver comprobante</button>
+                    <button class="btn-accent w-full" :disabled="review[p.id].busy || (p.read_status !== 'match' && !review[p.id].override)" @click="process(p)">
+                        Procesar pago
+                    </button>
+                    <button class="btn-danger w-full" :disabled="review[p.id].busy" @click="reject(p)">Rechazar</button>
+                </div>
+            </article>
+        </section>
+
+        <section class="card overflow-x-auto">
+            <div class="mb-3 flex flex-wrap items-center gap-2">
+                <h2 class="mr-auto text-lg font-semibold text-ink">Negocios</h2>
+                <input v-model="search" type="search" class="field !w-56" placeholder="Buscar negocio" />
+                <div class="segmented" role="radiogroup" aria-label="Filtrar por estado">
+                    <button v-for="f in filters" :key="f.value" type="button" role="radio" :aria-checked="filter === f.value"
+                        class="segment" :class="{ 'segment-active': filter === f.value }" @click="filter = f.value">{{ f.label }}</button>
+                </div>
+            </div>
+            <table class="w-full text-sm">
+                <thead class="text-left text-xs uppercase text-muted">
+                    <tr><th class="py-2">Negocio</th><th>Estado</th><th>Plan</th><th>Vence</th><th>Último pago</th><th class="text-right">Acciones</th></tr>
+                </thead>
+                <tbody>
+                    <template v-for="b in rows" :key="b.id">
+                    <tr class="border-t border-line align-top">
+                        <td class="py-2 font-medium">
+                            {{ b.name }}
+                            <span v-if="!b.business_active" class="badge ml-1 bg-slate-200 text-slate-600">Desactivado</span>
+                            <span v-if="b.pending_payments" class="badge ml-1 bg-accent/10 text-accent">Pago por revisar</span>
+                            <span v-if="b.special_discount" class="badge ml-1 bg-paid/10 text-paid" :title="b.special_discount.note">
+                                −{{ b.special_discount.label }} especial{{ b.special_discount.until ? ' · hasta ' + fmtDate(b.special_discount.until) : '' }}
+                            </span>
+                        </td>
+                        <td><StatusBadge :status="b.status" /></td>
+                        <td>{{ b.plan === 'annual' ? 'Anual' : b.plan === 'monthly' ? 'Mensual' : '—' }}</td>
+                        <td>
+                            <template v-if="editing === b.id">
+                                <input v-model="newEnd" type="date" class="field btn-sm !w-40" />
+                            </template>
+                            <template v-else>{{ fmtDate(b.ends_on) }} <p class="text-xs text-muted">{{ b.exempt ? '' : daysText(b.days_left) }}</p></template>
+                        </td>
+                        <td>{{ fmtDateTime(b.last_paid_at) }}</td>
+                        <td class="space-x-2 whitespace-nowrap text-right">
+                            <template v-if="editing === b.id">
+                                <button class="btn-primary btn-sm" @click="adjust(b, { ends_on: newEnd })">Guardar</button>
+                                <button class="btn-ghost btn-sm" @click="editing = null">Cancelar</button>
+                            </template>
+                            <template v-else>
+                                <button v-if="!b.exempt" class="btn-ghost btn-sm" @click="editDiscount(b)">Descuento</button>
+                                <button class="btn-ghost btn-sm" @click="editing = b.id; newEnd = b.ends_on ?? ''">Vencimiento</button>
+                                <button class="btn-ghost btn-sm" @click="adjust(b, { exempt: !b.exempt })">{{ b.exempt ? 'Quitar exención' : 'Exentar' }}</button>
+                            </template>
+                        </td>
+                    </tr>
+                    <tr v-if="discountFor === b.id" class="bg-paper/60">
+                        <td colspan="6" class="px-3 py-4">
+                            <form class="grid items-end gap-3 sm:grid-cols-[auto_8rem_10rem_1fr_auto]" @submit.prevent="saveDiscount(b)">
+                                <div>
+                                    <p class="label">Descuento especial</p>
+                                    <div class="segmented">
+                                        <button type="button" class="segment" :class="{ 'segment-active': discount.type === 'percent' }" @click="discount.type = 'percent'">%</button>
+                                        <button type="button" class="segment" :class="{ 'segment-active': discount.type === 'fixed' }" @click="discount.type = 'fixed'">$ fijo</button>
+                                    </div>
+                                </div>
+                                <label><span class="label">{{ discount.type === 'percent' ? 'Porcentaje' : 'Valor ($)' }}</span>
+                                    <input v-model="discount.value" type="number" min="0" :max="discount.type === 'percent' ? 100 : undefined" step="any" required class="field" /></label>
+                                <label><span class="label">Hasta (opcional)</span>
+                                    <input v-model="discount.until" type="date" class="field" /></label>
+                                <label><span class="label">Nota (motivo de la negociación)</span>
+                                    <input v-model="discount.note" maxlength="255" class="field" placeholder="Ej.: cliente referido, pago anticipado" /></label>
+                                <div class="flex gap-2">
+                                    <button class="btn-primary">Guardar</button>
+                                    <button v-if="b.special_discount" type="button" class="btn-danger" @click="saveDiscount(b, true)">Quitar</button>
+                                    <button type="button" class="btn-ghost" @click="discountFor = null">Cancelar</button>
+                                </div>
+                            </form>
+                            <p class="mt-2 text-xs text-muted">Se suma al descuento de la oferta vigente (se aplica sobre lo que queda) en los próximos pagos de este negocio. Sin fecha, no vence.</p>
+                            <p v-if="discount.error" class="mt-2 text-sm text-overdue">{{ discount.error }}</p>
+                        </td>
+                    </tr>
+                    </template>
+                    <tr v-if="!rows.length"><td colspan="6" class="py-6 text-center text-muted">No hay negocios en este filtro.</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <FileViewer :path="viewer?.path ?? null" :mime="viewer?.mime ?? null" :title="viewer?.title ?? ''" @close="viewer = null" />
+    </div>
+</template>

@@ -1,0 +1,96 @@
+@import 'tailwindcss';
+
+@source '../js/app/**/*.{vue,ts}';
+
+/* Colores de Vendora (los mismos del portal). */
+@theme {
+    --color-ink: #0B2C6E;
+    --color-ink-soft: #E2E9F8;
+    --color-accent: #F25C05;
+    --color-accent-2: #FEB501;
+    --color-paper: #F3F4F8;
+    --color-line: #E3E5EE;
+    --color-muted: #5A6078;
+    --color-paid: #1B8152;
+    --color-pending: #A66C14;
+    --color-overdue: #BD3C28;
+    --font-sans: ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+@utility card {
+    @apply rounded-2xl border border-line/80 bg-white p-5 shadow-[0_1px_2px_rgb(11_44_110/0.04),0_4px_16px_-6px_rgb(11_44_110/0.08)];
+}
+
+/* Botones: altura fija, esquinas suaves, sombra ligera, foco visible y un
+   pequeño "hundido" al pulsar. */
+@utility btn {
+    @apply relative inline-flex h-10 select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-semibold tracking-tight transition-all duration-150 ease-out outline-none focus-visible:ring-4 focus-visible:ring-ink/20 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0;
+}
+
+@utility btn-sm {
+    @apply h-8 gap-1.5 rounded-lg px-3 text-xs;
+}
+
+@utility btn-primary {
+    @apply btn bg-gradient-to-b from-[#16408f] to-ink text-white shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_6px_16px_-6px_rgb(11_44_110/0.55)] hover:-translate-y-px hover:shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_10px_22px_-8px_rgb(11_44_110/0.6)] hover:brightness-110;
+}
+
+@utility btn-accent {
+    @apply btn bg-gradient-to-b from-[#ff7a26] to-accent text-white shadow-[0_1px_0_rgb(255_255_255/0.2)_inset,0_6px_16px_-6px_rgb(242_92_5/0.6)] hover:-translate-y-px hover:shadow-[0_1px_0_rgb(255_255_255/0.2)_inset,0_10px_22px_-8px_rgb(242_92_5/0.65)] hover:brightness-105 focus-visible:ring-accent/25;
+}
+
+@utility btn-ghost {
+    @apply btn border border-line bg-white text-ink shadow-[0_1px_2px_rgb(11_44_110/0.06)] hover:border-ink/25 hover:bg-ink-soft/60;
+}
+
+@utility btn-danger {
+    @apply btn border border-overdue/25 bg-white text-overdue shadow-[0_1px_2px_rgb(11_44_110/0.06)] hover:border-overdue/50 hover:bg-overdue/[0.06] focus-visible:ring-overdue/20;
+}
+
+/* Campos de texto y selects con la misma altura que los botones. */
+@utility field {
+    @apply block h-10 w-full rounded-xl border border-line bg-white px-3.5 text-sm text-ink shadow-[0_1px_2px_rgb(11_44_110/0.05)] outline-none transition duration-150 placeholder:text-muted/60 hover:border-ink/25 focus:border-ink/60 focus:ring-4 focus:ring-ink/10 disabled:cursor-not-allowed disabled:bg-paper disabled:text-muted;
+}
+
+/* Áreas de texto: crecen en alto. */
+textarea.field {
+    @apply h-auto min-h-20 py-2.5;
+}
+
+/* Select moderno: sin la flecha del sistema, con un chevrón propio. */
+select.field {
+    @apply cursor-pointer appearance-none bg-no-repeat pr-10 font-medium;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%235A6078' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-size: 1.1rem;
+}
+
+select.field option {
+    @apply font-normal;
+}
+
+/* Archivos: el botón del selector con el mismo estilo que los botones. */
+input[type='file'].field {
+    @apply h-auto cursor-pointer py-1.5 pl-1.5 text-muted file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border-0 file:bg-ink-soft file:px-3 file:text-xs file:font-semibold file:text-ink hover:file:bg-ink/15;
+}
+
+/* Grupo de opciones (en lugar de un select) para pocas opciones. */
+@utility segmented {
+    @apply inline-flex flex-wrap gap-1 rounded-xl border border-line bg-paper p-1;
+}
+
+@utility segment {
+    @apply inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted transition-all duration-150 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/20;
+}
+
+@utility segment-active {
+    @apply bg-white text-ink shadow-[0_1px_3px_rgb(11_44_110/0.12)];
+}
+
+@utility label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted;
+}
+
+@utility badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+}

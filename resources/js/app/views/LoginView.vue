@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { login, homeFor } from '../session';
+
+const router = useRouter();
+const username = ref('');
+const password = ref('');
+const error = ref('');
+const busy = ref(false);
+
+async function submit() {
+    busy.value = true;
+    error.value = '';
+    try {
+        const me = await login(username.value.trim(), password.value);
+        router.push(homeFor(me));
+    } catch (e) {
+        error.value = (e as Error).message;
+    } finally {
+        busy.value = false;
+    }
+}
+</script>
+
+<template>
+    <div class="grid min-h-screen place-items-center bg-ink px-4">
+        <form class="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl" @submit.prevent="submit">
+            <div class="mb-6 flex items-center gap-3">
+                <span class="grid h-10 w-10 place-items-center rounded-xl bg-accent font-bold text-white">V</span>
+                <div>
+                    <h1 class="text-xl font-bold text-ink">Vendora</h1>
+                    <p class="text-sm text-muted">Entra con el mismo usuario de la app</p>
+                </div>
+            </div>
+            <label class="label" for="u">Usuario</label>
+            <input id="u" v-model="username" class="field mb-4" autocomplete="username" required />
+            <label class="label" for="p">Contraseña</label>
+            <input id="p" v-model="password" type="password" class="field mb-4" autocomplete="current-password" required />
+            <p v-if="error" class="mb-4 rounded-lg bg-overdue/10 px-3 py-2 text-sm text-overdue">{{ error }}</p>
+            <button class="btn-primary w-full" :disabled="busy">{{ busy ? 'Entrando…' : 'Entrar' }}</button>
+        </form>
+    </div>
+</template>

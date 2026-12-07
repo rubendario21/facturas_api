@@ -1,6 +1,23 @@
-# Contraseñas y clave de sesiones: cada servidor tiene la suya.
+# Contraseñas y clave de sesiones: cada servidor tiene las suyas (.env).
+.env
+.env.backup
+.env.production
+# Configuración antigua (antes de Laravel), por si queda en algún servidor.
 config/config.php
 config/config.migrate.php
-.idea/
-.vscode/
+
+/vendor
+/node_modules
+/public/build
+/public/hot
+/public/storage
+/storage/*.key
+/storage/pail
+/.phpunit.cache
+.phpunit.result.cache
+/auth.json
+/.idea
+/.vscode
 *.log
+Thumbs.db
+.DS_Store

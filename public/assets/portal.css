@@ -767,3 +767,72 @@ td .void-box[open] .void-form {
 .import-help .kv > div { flex-direction: column; gap: 2px; }
 .import-help .kv dt { color: var(--text); font-weight: 500; }
 .import-help .kv dd { text-align: left; color: var(--muted); font-size: 0.875rem; }
+
+/* ------------------------------------------------------- Mi suscripción (pago) */
+
+.sub-hero {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px;
+  padding: 22px 24px; margin-bottom: 20px; border-radius: var(--radius);
+  background: linear-gradient(135deg, #0B2C6E, #16408F); color: #fff;
+}
+.sub-hero h2 { color: #fff; font-size: 1.25rem; margin: 0 0 4px; }
+.sub-hero p { color: rgb(255 255 255 / .85); margin: 0; max-width: 56ch; }
+.sub-hero--vencida, .sub-hero--nueva { background: linear-gradient(135deg, #7A2416, #BD3C28); }
+.sub-hero--en_gracia, .sub-hero--por_vencer { background: linear-gradient(135deg, #B4530A, #F25C05); }
+.sub-hero__facts { display: flex; gap: 24px; margin: 0; flex-wrap: wrap; }
+.sub-hero__facts dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: rgb(255 255 255 / .7); }
+.sub-hero__facts dd { margin: 0; font-weight: 600; }
+
+.sub-pay { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; margin-bottom: 20px; }
+.sub-step {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 6px; border-radius: 50%;
+  background: var(--ink); color: var(--on-ink); font-size: .85rem; vertical-align: 1px;
+}
+
+.sub-plans { display: grid; gap: 12px; }
+.sub-plan {
+  position: relative; display: grid; gap: 2px; padding: 14px 16px 14px 48px; cursor: pointer;
+  border: 2px solid var(--line); border-radius: 14px; background: var(--surface);
+  transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.sub-plan:hover { border-color: color-mix(in srgb, var(--ink) 35%, transparent); transform: translateY(-1px); }
+.sub-plan input { position: absolute; left: 16px; top: 18px; width: 20px; height: 20px; accent-color: var(--ink); }
+.sub-plan:has(input:checked) { border-color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, var(--surface)); box-shadow: 0 8px 20px -12px rgb(11 44 110 / .5); }
+.sub-plan:has(input:focus-visible) { outline: 3px solid color-mix(in srgb, var(--ink) 30%, transparent); outline-offset: 2px; }
+.sub-plan__name { font-weight: 600; color: var(--muted); font-size: .9rem; }
+.sub-plan__price { font-size: 1.6rem; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.sub-plan__was { color: var(--muted); text-decoration: line-through; font-size: .85rem; }
+.sub-plan__offer { color: var(--accent, #F25C05); font-weight: 600; font-size: .85rem; }
+
+.qr-pay { display: grid; justify-items: center; gap: 8px; padding: 16px; border-radius: 14px; background: #fff; border: 1px solid var(--line); }
+.qr-pay__img { display: block; width: 100%; max-width: 440px; height: auto; }
+.qr-pay__actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.qr-pay small { text-align: center; }
+
+.sub-key {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; border-radius: 12px; background: var(--paper); border: 1px solid var(--line);
+}
+.sub-key span { display: grid; }
+.sub-key strong { font-size: 1.1rem; }
+
+.sub-drop {
+  display: grid; justify-items: center; gap: 4px; padding: 22px 16px; text-align: center; cursor: pointer;
+  border: 2px dashed var(--line); border-radius: 14px; background: var(--paper);
+  transition: border-color .15s, background .15s;
+}
+.sub-drop:hover, .sub-drop:focus-within { border-color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, var(--paper)); }
+.sub-drop span { font-weight: 600; color: var(--ink); }
+.sub-drop input { max-width: 100%; font-size: .85rem; }
+.sub-preview:empty { display: none; }
+.sub-preview { text-align: center; font-size: .9rem; }
+.sub-preview img { max-height: 220px; max-width: 100%; border-radius: 10px; border: 1px solid var(--line); }
+
+.sub-pending { margin-bottom: 20px; border-color: color-mix(in srgb, var(--pending) 50%, var(--line)); }
+.sub-ok { color: var(--paid); font-weight: 500; }
+.sub-warn {
+  padding: 12px 14px; border-radius: 10px; color: var(--text);
+  background: color-mix(in srgb, var(--pending) 14%, transparent); border: 1px solid color-mix(in srgb, var(--pending) 40%, transparent);
+}
+.qr-pay [hidden] { display: none !important; }
+.sub-plan__special { color: var(--paid); font-weight: 600; font-size: .85rem; }

@@ -9,9 +9,12 @@ declare(strict_types=1);
  *   php database/migrate.php
  */
 
-use App\Database;
+use App\Domain\Database;
 
-require dirname(__DIR__) . '/src/bootstrap.php';
+// Arranca Laravel solo para tener la configuración (.env) y la conexión.
+require dirname(__DIR__) . '/vendor/autoload.php';
+$app = require dirname(__DIR__) . '/bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 $pdo = Database::pdo();
 $pdo->exec('CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -182,6 +185,38 @@ $migrations = [
                 throw new RuntimeException("No se encontró la tabla $table en schema.sql");
             }
             $pdo->exec($m[0]);
+        }
+    },
+    // Suscripciones: precios, ofertas por temporada, pagos por llave con
+    // comprobante. Los negocios que ya existen no se bloquean: los del
+    // superadministrador quedan exentos y el resto con 30 días para pagar.
+    '008_suscripciones' => function () use ($pdo): void {
+        $schema = (string) file_get_contents(__DIR__ . '/schema.sql');
+        foreach (['subscription_settings', 'subscription_offers', 'subscriptions', 'subscription_payments'] as $table) {
+            if (!preg_match("/CREATE TABLE IF NOT EXISTS $table \(.*?\) ENGINE=InnoDB;/s", $schema, $m)) {
+                throw new RuntimeException("No se encontró la tabla $table en schema.sql");
+            }
+            $pdo->exec($m[0]);
+        }
+        $pdo->exec('INSERT IGNORE INTO subscription_settings (id) VALUES (1)');
+        $pdo->exec('INSERT IGNORE INTO subscriptions (business_id, exempt, activated_at)
+                    SELECT DISTINCT m.business_id, 1, NOW() FROM memberships m
+                    JOIN users u ON u.id = m.user_id WHERE u.is_superadmin = 1');
+        $pdo->exec('INSERT IGNORE INTO subscriptions (business_id, plan, ends_on, activated_at)
+                    SELECT id, \'monthly\', CURDATE() + INTERVAL 30 DAY, NOW() FROM businesses');
+    },
+    // Descuento especial por negocio (negociación directa), además de la oferta.
+    '009_descuento_especial' => function () use ($pdo, $columnExists): void {
+        if (!$columnExists('subscriptions', 'special_type')) {
+            $pdo->exec("ALTER TABLE subscriptions
+                ADD COLUMN special_type ENUM('percent','fixed') NULL AFTER onboarding_pending,
+                ADD COLUMN special_value DECIMAL(12,2) NULL AFTER special_type,
+                ADD COLUMN special_until DATE NULL AFTER special_value,
+                ADD COLUMN special_note VARCHAR(255) NOT NULL DEFAULT '' AFTER special_until");
+        }
+        if (!$columnExists('subscription_payments', 'special_amount')) {
+            $pdo->exec('ALTER TABLE subscription_payments
+                ADD COLUMN special_amount DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER offer_name');
         }
     },
 ];

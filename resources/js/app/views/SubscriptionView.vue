@@ -1,0 +1,227 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { api } from '../api';
+import { loadMe } from '../session';
+import { daysText, fmtDate, fmtDateTime, fmtMoney } from '../format';
+import type { MySubscription, Plan, SubscriptionPayment } from '../types';
+import StatusBadge from '../components/StatusBadge.vue';
+import ReadBadge from '../components/ReadBadge.vue';
+import FileViewer from '../components/FileViewer.vue';
+import PayQr from '../components/PayQr.vue';
+
+const data = ref<MySubscription | null>(null);
+const error = ref('');
+const plan = ref<Plan>('monthly');
+const file = ref<File | null>(null);
+const fileInput = ref<HTMLInputElement | null>(null);
+const sending = ref(false);
+const sendError = ref('');
+const sent = ref<SubscriptionPayment | null>(null);
+const sentMessage = ref('');
+// Paga cualquier usuario del negocio (can_pay); is_admin, servidores de antes.
+const canPay = computed(() => data.value?.can_pay ?? data.value?.is_admin ?? false);
+const viewer = ref<{ path: string; mime: string | null; title: string } | null>(null);
+const copied = ref(false);
+
+const sub = computed(() => data.value?.subscription);
+const pending = computed(() => data.value?.payments?.find((p) => p.status === 'pending') ?? null);
+const quote = computed(() => data.value?.quotes?.[plan.value]);
+
+async function load() {
+    try {
+        data.value = await api<MySubscription>('GET', '/subscription');
+        error.value = '';
+    } catch (e) {
+        error.value = (e as Error).message;
+    }
+}
+onMounted(load);
+
+function pick(e: Event) {
+    file.value = (e.target as HTMLInputElement).files?.[0] ?? null;
+    sendError.value = '';
+}
+
+async function pay() {
+    if (!file.value) {
+        sendError.value = 'Adjunta el comprobante del pago (es obligatorio).';
+        return;
+    }
+    sending.value = true;
+    sendError.value = '';
+    const form = new FormData();
+    form.append('plan', plan.value);
+    form.append('proof', file.value);
+    try {
+        const res = await api<{ payment: SubscriptionPayment; message?: string }>('POST', '/subscription/payments', form);
+        sent.value = res.payment;
+        sentMessage.value = res.message ?? 'Recibimos tu pago. Lo revisaremos y activaremos tu suscripción.';
+        file.value = null;
+        if (fileInput.value) fileInput.value.value = '';
+        await load();
+    } catch (e) {
+        sendError.value = (e as Error).message;
+    } finally {
+        sending.value = false;
+    }
+}
+
+async function copyKey() {
+    await navigator.clipboard.writeText(data.value?.payment?.key ?? '');
+    copied.value = true;
+    setTimeout(() => (copied.value = false), 1500);
+}
+
+const statusText: Record<SubscriptionPayment['status'], string> = {
+    pending: 'En revisión', approved: 'Aprobado', rejected: 'Rechazado',
+};
+// Al volver a esta pantalla tras activar, el menú muestra "Configurar negocio".
+onMounted(() => loadMe());
+</script>
+
+<template>
+    <div class="space-y-6">
+        <div>
+            <h1 class="text-2xl font-bold text-ink">Mi suscripción</h1>
+            <p class="text-sm text-muted">{{ data?.business?.name }}</p>
+        </div>
+
+        <p v-if="error" class="card text-overdue">{{ error }}</p>
+
+        <template v-if="sub">
+            <section class="card flex flex-wrap items-center gap-6">
+                <div>
+                    <p class="label">Estado</p>
+                    <StatusBadge :status="sub.status" />
+                </div>
+                <div v-if="sub.ends_on">
+                    <p class="label">Vigente hasta</p>
+                    <p class="font-semibold">{{ fmtDate(sub.ends_on) }} <span class="text-sm font-normal text-muted">· {{ daysText(sub.days_left) }}</span></p>
+                </div>
+                <div v-if="sub.plan">
+                    <p class="label">Plan</p>
+                    <p class="font-semibold">{{ sub.plan === 'annual' ? 'Anual' : 'Mensual' }}</p>
+                </div>
+            </section>
+
+            <div v-if="sub.exempt" class="rounded-xl border border-line bg-paper p-4 text-sm text-muted">
+                Este negocio está <strong class="text-ink">exento</strong>: no paga suscripción y nunca se bloquea.
+            </div>
+            <div v-else-if="sub.status === 'nueva'" class="rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm">
+                <strong class="text-accent">Activa tu cuenta.</strong> Paga la suscripción por llave y adjunta el comprobante.
+                Cuando lo aprobemos, tu negocio queda activo y podrás configurar sus datos.
+            </div>
+            <div v-else-if="sub.status === 'vencida'" class="rounded-xl border border-overdue/30 bg-overdue/5 p-4 text-sm text-overdue">
+                <strong>Tu suscripción venció.</strong> La app está bloqueada hasta que renueves.
+            </div>
+            <div v-else-if="sub.status === 'en_gracia' || sub.status === 'por_vencer'" class="rounded-xl border border-accent-2/40 bg-accent-2/10 p-4 text-sm text-pending">
+                Tu suscripción {{ daysText(sub.days_left) }}. Renueva a tiempo para no perder el acceso; los días se suman a tu vencimiento actual.
+            </div>
+            <div v-if="sub.onboarding_pending && data?.is_admin && !sub.blocked" class="rounded-xl border border-paid/30 bg-paid/5 p-4 text-sm">
+                <strong class="text-paid">¡Tu cuenta está activa!</strong> Ahora
+                <RouterLink to="/configurar" class="font-semibold text-ink underline">configura los datos de tu negocio</RouterLink>.
+            </div>
+
+            <p v-if="!canPay" class="card text-sm text-muted">
+                Solo el administrador del negocio puede pagar la suscripción.
+            </p>
+        </template>
+
+        <template v-if="canPay && !sub?.exempt">
+            <section v-if="pending" class="card border-accent-2/50">
+                <h2 class="mb-2 font-semibold text-ink">Pago en revisión</h2>
+                <p class="text-sm text-muted">
+                    Enviaste un pago de {{ fmtMoney(pending.amount_due) }} ({{ pending.plan_label }}) el {{ fmtDateTime(pending.submitted_at) }}.
+                    Se activará en cuanto el administrador del aplicativo lo apruebe.
+                </p>
+                <div class="mt-3"><ReadBadge :status="pending.read_status" :amount="pending.read_amount" /></div>
+                <p v-if="pending.read_status !== 'match'" class="mt-3 rounded-lg border border-accent-2/40 bg-accent-2/10 px-3 py-2 text-sm">
+                    No pudimos verificar automáticamente el valor del comprobante, pero quedó adjunto.
+                    <strong>Valida con el administrador del aplicativo</strong> para que apruebe el pago.
+                </p>
+            </section>
+
+            <section v-else class="grid gap-6 lg:grid-cols-2">
+                <div class="card space-y-4">
+                    <h2 class="font-semibold text-ink">1. Elige tu plan</h2>
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <button v-for="p in (['monthly', 'annual'] as Plan[])" :key="p" type="button"
+                            role="radio" :aria-checked="plan === p"
+                            class="relative rounded-2xl border-2 p-4 text-left transition-all duration-150 outline-none focus-visible:ring-4 focus-visible:ring-ink/15 active:scale-[0.99]"
+                            :class="plan === p ? 'border-ink bg-ink-soft/70 shadow-[0_8px_20px_-10px_rgb(11_44_110/0.45)]' : 'border-line bg-white hover:-translate-y-px hover:border-ink/30 hover:shadow-sm'"
+                            @click="plan = p">
+                            <span class="absolute right-3 top-3 grid size-5 place-items-center rounded-full border-2 transition"
+                                :class="plan === p ? 'border-ink bg-ink text-white' : 'border-line'">
+                                <svg v-if="plan === p" viewBox="0 0 20 20" class="size-3" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 10.5l3.2 3L15 7" /></svg>
+                            </span>
+                            <p class="text-sm font-semibold text-muted">{{ data!.quotes![p].plan_label }}</p>
+                            <p class="text-2xl font-bold text-ink">{{ fmtMoney(data!.quotes![p].amount_due) }}</p>
+                            <p v-if="data!.quotes![p].discount_amount > 0" class="text-sm">
+                                <span class="text-muted line-through">{{ fmtMoney(data!.quotes![p].base_amount) }}</span>
+                                <span v-if="data!.quotes![p].offer" class="ml-1 font-semibold text-accent">{{ data!.quotes![p].offer?.name }}</span>
+                            </p>
+                            <p v-if="data!.quotes![p].special" class="text-xs font-semibold text-paid">
+                                + Descuento especial {{ data!.quotes![p].special!.label }} (−{{ fmtMoney(data!.quotes![p].special_amount) }})
+                            </p>
+                        </button>
+                    </div>
+                    <p v-if="quote?.offer" class="text-xs text-muted">Oferta válida hasta el {{ fmtDate(quote.offer.ends_on) }}.</p>
+                </div>
+
+                <div class="card space-y-4">
+                    <h2 class="font-semibold text-ink">2. Escanea el QR y paga</h2>
+                    <PayQr v-if="data?.payment?.has_qr" path="/subscription/qr" />
+                    <div v-if="data?.payment?.key" class="flex items-center justify-between rounded-lg bg-paper px-4 py-3">
+                        <div>
+                            <p class="label !mb-0">O paga por llave</p>
+                            <p class="text-lg font-bold text-ink">{{ data.payment.key }}</p>
+                            <p v-if="data.payment.holder" class="text-xs text-muted">{{ data.payment.holder }}</p>
+                        </div>
+                        <button class="btn-ghost btn-sm" @click="copyKey">{{ copied ? 'Copiada' : 'Copiar' }}</button>
+                    </div>
+                    <p class="text-sm">Valor a pagar: <strong class="text-ink">{{ fmtMoney(quote?.amount_due) }}</strong></p>
+
+                    <h2 class="pt-2 font-semibold text-ink">3. Adjunta el comprobante <span class="text-overdue">*</span></h2>
+                    <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" class="field" @change="pick" />
+                    <p class="text-xs text-muted">Captura o PDF del pago. Verificamos que el valor coincida con {{ fmtMoney(quote?.amount_due) }}.</p>
+                    <p v-if="sendError" class="rounded-lg bg-overdue/10 px-3 py-2 text-sm text-overdue">{{ sendError }}</p>
+                    <button class="btn-accent w-full" :disabled="sending || !file" @click="pay">
+                        {{ sending ? 'Verificando comprobante…' : 'Enviar pago' }}
+                    </button>
+                </div>
+            </section>
+
+            <p v-if="sent" class="rounded-xl p-4 text-sm"
+                :class="sent.read_status === 'match' ? 'bg-paid/10 text-paid' : 'border border-accent-2/40 bg-accent-2/10 text-ink'">
+                {{ sentMessage }}
+            </p>
+
+            <section v-if="data?.payments?.length" class="card overflow-x-auto">
+                <h2 class="mb-3 font-semibold text-ink">Historial de pagos</h2>
+                <table class="w-full text-sm">
+                    <thead class="text-left text-xs uppercase text-muted">
+                        <tr><th class="py-2">Fecha</th><th>Plan</th><th class="text-right">Valor</th><th>Comprobante</th><th>Estado</th><th>Periodo</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="p in data.payments" :key="p.id" class="border-t border-line">
+                            <td class="py-2">{{ fmtDateTime(p.submitted_at) }}</td>
+                            <td>{{ p.plan_label }}</td>
+                            <td class="text-right font-semibold">{{ fmtMoney(p.amount_due) }}</td>
+                            <td><ReadBadge :status="p.read_status" :amount="p.read_amount" /></td>
+                            <td>
+                                {{ statusText[p.status] }}
+                                <p v-if="p.status === 'rejected' && p.process_note" class="text-xs text-overdue">{{ p.process_note }}</p>
+                            </td>
+                            <td class="text-xs text-muted">{{ p.period_start ? `${fmtDate(p.period_start)} – ${fmtDate(p.period_end)}` : '' }}</td>
+                            <td class="text-right">
+                                <button class="text-ink underline" @click="viewer = { path: `/subscription/payments/${p.id}/proof`, mime: p.proof_mime, title: 'Comprobante' }">Ver</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
+        </template>
+
+        <FileViewer :path="viewer?.path ?? null" :mime="viewer?.mime ?? null" :title="viewer?.title ?? ''" @close="viewer = null" />
+    </div>
+</template>
