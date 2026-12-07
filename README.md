@@ -197,53 +197,45 @@ Las preguntas de confirmación, los avisos, los mensajes de error y el menú lat
 
 ## Probar en local antes de subir los cambios
 
-Estos pasos son para Windows con WAMP y usan **PowerShell**. Necesitas dos ventanas abiertas: una para la base de datos y otra para el servidor.
+Estos pasos son para Windows con WAMP y usan **PowerShell**. La base de datos es la MariaDB de WAMP (puerto 3307, usuario `root` sin contraseña): basta con tener **WAMP encendido** (icono verde).
 
-**Solo la primera vez**, en `config/config.php` (si no existe, copia `config/config.example.php`) deja el puerto 3310 en el `dsn`, porque Windows reserva el 3307:
+`config/config.php` debe conectar a esa base (si no existe, copia `config/config.example.php`):
 
 ```php
-'dsn' => 'mysql:host=127.0.0.1;port=3310;dbname=facturas;charset=utf8mb4',
+'dsn' => 'mysql:host=127.0.0.1;port=3307;dbname=facturas;charset=utf8mb4',
 ```
 
-### 1. Enciende la base de datos (ventana 1)
+Si la base `facturas` aún no existe, créala una sola vez:
 
 ```powershell
-& "C:\wamp64\bin\mariadb\mariadb11.5.2\bin\mariadbd.exe" --defaults-file="C:\wamp64\bin\mariadb\mariadb11.5.2\my.ini" --port=3310
+cmd /c '"C:\wamp64\bin\mariadb\mariadb11.4.9\bin\mariadb.exe" -h 127.0.0.1 -P 3307 -u root < C:\wamp64\www\AppFactura\facturas_api\database\schema.sql'
 ```
 
-La ventana se queda ocupada sin mostrar nada: es normal. Déjala abierta.
-
-Si la base `facturas` aún no existe, créala una sola vez desde la ventana 2:
+### 1. Actualiza la base y enciende el servidor (ventana 1)
 
 ```powershell
-cmd /c '"C:\wamp64\bin\mariadb\mariadb11.5.2\bin\mariadb.exe" -h 127.0.0.1 -P 3310 -u root < C:\wamp64\www\facturas_api\database\schema.sql'
+cd C:\wamp64\www\AppFactura\facturas_api
+& "C:\wamp64\bin\php\php8.3.28\php.exe" database/migrate.php
+& "C:\wamp64\bin\php\php8.3.28\php.exe" -S 0.0.0.0:8080 -t public public/index.php
 ```
 
-### 2. Actualiza la base y enciende el servidor (ventana 2)
+La migración solo aplica lo que falte. Hazla cada vez que haya cambios en la base de datos. La ventana queda ocupada con el servidor: déjala abierta.
 
-```powershell
-cd C:\wamp64\www\facturas_api
-& "C:\wamp64\bin\php\php8.3.14\php.exe" database/migrate.php
-& "C:\wamp64\bin\php\php8.3.14\php.exe" -S 0.0.0.0:8080 -t public public/index.php
-```
+### 2. Prueba
 
-La migración solo aplica lo que falte. Hazla cada vez que haya cambios en la base de datos.
-
-### 3. Prueba
-
-| Qué | Dónde |
+| Qué | Cómo |
 |---|---|
 | **Web** | `http://127.0.0.1:8080/admin` |
-| **App en Windows** | En una tercera ventana: `cd C:\wamp64\www\app_movil` y luego `C:\src\flutter\bin\flutter.bat run -d windows`. Al iniciar sesión, usa el servidor `http://127.0.0.1:8080` |
-| **App en un celular** | Con el celular en la misma red Wi-Fi, usa el servidor `http://IP-DEL-PC:8080`. La IP sale con `ipconfig`. Si no conecta, revisa que el Firewall de Windows permita el puerto 8080 |
+| **App en el emulador** | Ventana 2: `& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Medium_Phone_API_37.0`. Ventana 3: `cd C:\wamp64\www\AppFactura\app_facturas` y luego `.\flutter\bin\flutter.bat run -d emulator-5554`. Al iniciar sesión, usa el servidor `http://10.0.2.2:8080` (así ve el emulador a tu PC) |
+| **App en un celular** | Conéctalo por USB con la depuración activada y ejecuta `.\flutter\bin\flutter.bat run` desde `app_facturas`. Con el celular en la misma red Wi-Fi, usa el servidor `http://IP-DEL-PC:8080` (la IP sale con `ipconfig`). Si no conecta, revisa que el Firewall de Windows permita el puerto 8080 |
 
-### 4. Al terminar
+El campo **Servidor** solo aparece al ejecutar la app con `flutter run` (modo depuración). El APK y el AAB de publicación no lo muestran y siempre usan `https://vendora.peoplecore.com.co`, así que **no sirven para probar contra la base local**.
 
-Cierra el servidor con `Ctrl+C` en la ventana 2 y luego apaga la base de datos:
+Con `flutter run` abierto: `r` recarga los cambios al instante, `R` reinicia la app y `q` sale.
 
-```powershell
-& "C:\wamp64\bin\mariadb\mariadb11.5.2\bin\mariadb-admin.exe" -h 127.0.0.1 -P 3310 -u root shutdown
-```
+### 3. Al terminar
+
+Cierra el servidor con `Ctrl+C` en la ventana 1. La base de datos se apaga al detener WAMP.
 
 Para usar otra configuración, por ejemplo una base de pruebas, define la variable antes de encender el servidor: `$env:FACTURAS_CONFIG = "C:\ruta\config_pruebas.php"`.
 

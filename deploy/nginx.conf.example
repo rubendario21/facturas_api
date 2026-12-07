@@ -1,16 +1,16 @@
-# Sitio Nginx para movil.peoplecore.com.co (API de la app + portal web en /admin).
+# Sitio Nginx para vendora.peoplecore.com.co (API de la app + portal web en /admin).
 #
 #   sudo cp deploy/nginx.conf.example /etc/nginx/sites-available/facturas_api
 #   sudo ln -s /etc/nginx/sites-available/facturas_api /etc/nginx/sites-enabled/
 #   sudo nginx -t && sudo systemctl reload nginx
-#   sudo certbot --nginx -d movil.peoplecore.com.co      # añade HTTPS y la redirección
+#   sudo certbot --nginx -d vendora.peoplecore.com.co      # añade HTTPS y la redirección
 #
 # Certbot modifica este bloque para escuchar en 443 con el certificado y
 # redirigir el puerto 80 a HTTPS.
 server {
     listen 80;
     listen [::]:80;
-    server_name movil.peoplecore.com.co;
+    server_name vendora.peoplecore.com.co;
 
     root /var/www/facturas_api/public;
     index index.php;
