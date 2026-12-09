@@ -15,6 +15,15 @@ export default defineConfig({
         }),
         tailwindcss(),
     ],
+    build: {
+        rollupOptions: {
+            output: {
+                // Nginx no reconoce .mjs y el navegador bloquea el lector de PDF del QR: sale como .js.
+                assetFileNames: (asset) => (asset.names.some((n) => n.endsWith('.mjs'))
+                    ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]'),
+            },
+        },
+    },
     resolve: {
         alias: { '@': '/resources/js/app' },
     },

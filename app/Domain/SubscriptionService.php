@@ -47,7 +47,7 @@ final class SubscriptionService
             'warn_days' => (int) $s['warn_days'],
             'payment_key' => (string) $s['payment_key'],
             'payment_holder' => (string) $s['payment_holder'],
-            'has_qr' => !empty($s['qr_path']),
+            'has_qr' => !empty($s['qr_path']) && is_file(self::path($s['qr_path'])),
             'qr_mime' => $s['qr_mime'],
         ];
     }
