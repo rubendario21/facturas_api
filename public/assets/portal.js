@@ -115,6 +115,9 @@ document.querySelectorAll('[data-switcher]').forEach((box) => {
   });
 });
 
+// Salir cierra también la sesión de /app (STORAGE_KEY en resources/js/app/api.ts).
+document.querySelector('[data-logout]')?.addEventListener('submit', () => localStorage.removeItem('vendora.session'));
+
 // Listas desplegables con buscador (search-select.js).
 document.querySelectorAll('select').forEach((sel) => window.SearchSelect?.enhance(sel));
 

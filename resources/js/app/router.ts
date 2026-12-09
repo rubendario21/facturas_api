@@ -21,7 +21,8 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
     if (!session.ready) await loadMe();
-    if (to.meta.public) return session.me ? homeFor(session.me) : true;
+    // Con "volver", el portal (/admin) pide entrar de nuevo: se muestra el login.
+    if (to.meta.public) return session.me && !to.query.volver ? homeFor(session.me) : true;
     if (!session.me) return '/entrar';
     if (to.meta.superadmin && !session.me.user.is_superadmin) return homeFor(session.me);
     // "Mi suscripción" es de los clientes; el superadministrador usa Plataforma.

@@ -213,7 +213,7 @@ $browser = function () use ($base) {
     };
 };
 $web = $browser();
-$web('GET', '/admin/login');
+$web('GET', '/admin/login?clasico=1');
 $web('POST', '/admin/login', ['username' => 'ruben', 'password' => 'secreto1']);
 [$st, $html] = $web('GET', '/admin/inventario');
 check('la sección Inventario lista los artículos con su precio de venta', $st === 200 && str_contains($html, 'Tornillo 1/4')
@@ -259,7 +259,7 @@ $web('POST', '/admin/emisor', ['name' => 'Ferretería', 'tax_id' => '900', 'curr
 check('el factor global se edita en el emisor y cambia el precio (4.000 × 1,5)', str_contains($html, '$ 6.000,00'), '');
 
 $seller = $browser();
-$seller('GET', '/admin/login');
+$seller('GET', '/admin/login?clasico=1');
 [, $r] = call('GET', '/roles', null, $token);
 $sellerRole = array_values(array_filter($r['roles'], fn($x) => $x['name'] === 'Vendedor'))[0]['id'];
 call('PATCH', "/roles/$sellerRole", ['name' => 'Vendedor', 'permissions' => ['facturas', 'pagos', 'web']], $token);

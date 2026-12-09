@@ -89,8 +89,12 @@ api('POST', '/sync', ['cursor' => 0, 'changes' => [
 
 echo "Acceso\n";
 [$st, , $loc] = web('GET', '/admin');
-check('sin sesión redirige al login', $st === 302 && str_ends_with((string) $loc, '/admin/login'), [$st, $loc]);
-[$st, $html] = web('GET', '/admin/login');
+check('sin sesión redirige al login de /app', $st === 302 && str_ends_with((string) $loc, '/app/entrar?volver=%2F'), [$st, $loc]);
+[$st, , $loc] = web('GET', '/admin/facturas?q=luna');
+check('y recuerda la página que pedía', $st === 302 && str_ends_with((string) $loc, '/app/entrar?volver=%2Ffacturas%3Fq%3Dluna'), [$st, $loc]);
+[$st, , $loc] = web('GET', '/admin/login');
+check('el login anterior lleva al nuevo', $st === 302 && str_contains((string) $loc, '/app/entrar'), [$st, $loc]);
+[$st, $html] = web('GET', '/admin/login?clasico=1');
 check('el login se muestra', $st === 200 && str_contains($html, 'Inicia sesión'));
 [$st] = web('POST', '/admin/login', ['username' => 'ruben', 'password' => 'secreto1']);
 check('sin token CSRF se rechaza (403)', $st === 403);
@@ -207,7 +211,28 @@ check('la app recibe la anulación', ($fromApp['voided'] ?? false) === true && (
 echo "Salir\n";
 web('POST', '/admin/salir', ['_csrf' => $csrf]);
 [$st, , $loc] = web('GET', '/admin/resumen');
-check('tras salir pide login otra vez', $st === 302 && str_ends_with((string) $loc, '/admin/login'), [$st, $loc]);
+check('tras salir pide login otra vez', $st === 302 && str_contains((string) $loc, '/app/entrar'), [$st, $loc]);
+
+echo "Sesión abierta desde /app\n";
+$jar = tempnam(sys_get_temp_dir(), 'ses');
+$bridge = function (string $method, string $path, ?string $bearer = null) use ($base, $jar): int {
+    $ch = curl_init($base . $path);
+    curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar,
+        CURLOPT_HTTPHEADER => $bearer ? ["Authorization: Bearer $bearer"] : []]);
+    curl_exec($ch);
+    return curl_getinfo($ch, CURLINFO_HTTP_CODE);
+};
+[, $s] = api('POST', '/auth/login', ['username' => 'ruben', 'password' => 'secreto1']);
+check('sin token no abre (401)', $bridge('POST', '/admin/sesion') === 401 && $bridge('GET', '/admin/resumen') === 302);
+check('el token de renovación no sirve (401)', $bridge('POST', '/admin/sesion', $s['refresh_token']) === 401);
+check('con el token entra al portal sin otro login', $bridge('POST', '/admin/sesion', $s['access_token']) === 204
+    && $bridge('GET', '/admin/resumen') === 200);
+check('un intento no válido cierra la sesión anterior', $bridge('POST', '/admin/sesion', 'x') === 401
+    && $bridge('GET', '/admin/resumen') === 302);
+$bridge('POST', '/admin/sesion', $s['access_token']);
+check('al salir de /app se cierra también el portal', $bridge('DELETE', '/admin/sesion') === 204
+    && $bridge('GET', '/admin/resumen') === 302);
 
 echo $failures === 0 ? "\nTODO CORRECTO\n" : "\n$failures PRUEBA(S) FALLIDA(S)\n";
 exit($failures === 0 ? 0 : 1);

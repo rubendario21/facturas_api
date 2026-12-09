@@ -154,7 +154,7 @@ $roleLabel = $user === null ? 'Plataforma' : (string) $user['role_name'];
         <button type="button" class="ghost-btn" data-theme-toggle title="Cambiar tema">
           <?= View::icon('tema') ?><span data-theme-label>Tema</span>
         </button>
-        <form method="post" action="<?= View::url('/salir') ?>">
+        <form method="post" action="<?= View::url('/salir') ?>" data-logout>
           <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
           <button class="ghost-btn" type="submit"><?= View::icon('salir') ?><span>Salir</span></button>
         </form>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import BrandLogo from '../components/BrandLogo.vue';
-import { login, homeFor } from '../session';
+import { adminPath } from '../api';
+import { login, homeFor, session } from '../session';
 
+const route = useRoute();
 const router = useRouter();
 const username = ref('');
 const password = ref('');
@@ -15,7 +17,9 @@ async function submit() {
     error.value = '';
     try {
         const me = await login(username.value.trim(), password.value);
-        router.push(homeFor(me));
+        // Venía de una página del portal (/admin): vuelve a ella.
+        if (route.query.volver && session.portal) location.assign(adminPath(String(route.query.volver)));
+        else router.push(homeFor(me));
     } catch (e) {
         error.value = (e as Error).message;
     } finally {
@@ -33,7 +37,7 @@ async function submit() {
                 <p class="text-sm text-muted">Entra con el mismo usuario de la app</p>
             </div>
             <label class="label" for="u">Usuario</label>
-            <input id="u" v-model="username" class="field mb-4" autocomplete="username" required />
+            <input id="u" v-model="username" class="field mb-4" autocomplete="username" required autofocus />
             <label class="label" for="p">Contraseña</label>
             <input id="p" v-model="password" type="password" class="field mb-4" autocomplete="current-password" required />
             <p v-if="error" class="mb-4 rounded-lg bg-overdue/10 px-3 py-2 text-sm text-overdue">{{ error }}</p>

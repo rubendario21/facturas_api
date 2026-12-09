@@ -102,4 +102,20 @@ export async function blobUrl(path: string): Promise<string> {
     return URL.createObjectURL(await apiBlob(path));
 }
 
+/** Abre o cierra la sesión del portal (/admin) junto con la de /app. Devuelve si lo logró. */
+export async function portalSession(method: 'POST' | 'DELETE'): Promise<boolean> {
+    const token = loadTokens()?.access_token;
+    try {
+        const res = await fetch(`${BASE}/admin/sesion`, {
+            method, keepalive: true, headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        return res.ok;
+    } catch {
+        return false;
+    }
+}
+
+/** Página del portal a la que volver tras entrar; siempre dentro de /admin. */
+export const adminPath = (path: string) => `${BASE}/admin${path.startsWith('/') ? path : '/'}`;
+
 export const appPath = (path: string) => `${BASE}/app${path}`;

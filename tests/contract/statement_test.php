@@ -99,7 +99,7 @@ $browser = function () use ($base) {
     };
 };
 $web = $browser();
-$web('GET', '/admin/login');
+$web('GET', '/admin/login?clasico=1');
 $web('POST', '/admin/login', ['username' => 'ruben', 'password' => 'secreto1']);
 
 [$st, $html] = $web('GET', '/admin/clientes');
@@ -135,7 +135,7 @@ check('un cliente sin facturas da 404', $st === 404, $st);
 check('la factura enlaza al estado de cuenta de su cliente', str_contains($html, '/admin/clientes/estado?c=t%3Anit900123'), '');
 
 $seller = $browser();
-$seller('GET', '/admin/login');
+$seller('GET', '/admin/login?clasico=1');
 // Un vendedor con acceso web (sin permisos de informes ni inventario).
 [, $r] = call('GET', '/roles', null, $token);
 $sellerRole = array_values(array_filter($r['roles'], fn($x) => $x['name'] === 'Vendedor'))[0]['id'];

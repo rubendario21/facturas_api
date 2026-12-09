@@ -110,7 +110,7 @@ $web = function (string $method, string $path, array $form = []) use ($base, $ja
     preg_match('/^Location:\s*(\S+)/mi', substr($raw, 0, $size), $m);
     return [curl_getinfo($ch, CURLINFO_HTTP_CODE), substr($raw, $size), $m[1] ?? ''];
 };
-[, $html] = $web('GET', '/admin/login');
+[, $html] = $web('GET', '/admin/login?clasico=1');
 preg_match('/name="_csrf" value="([^"]+)"/', $html, $m);
 $web('POST', '/admin/login', ['_csrf' => $m[1] ?? '', 'username' => 'ana', 'password' => 'secreto2']);
 [$s, , $loc] = $web('GET', '/admin/facturas');
@@ -415,7 +415,7 @@ $web2 = function (string $method, string $path, array $form = [], bool $multipar
     preg_match('/^Location:\s*(\S+)/mi', substr($raw, 0, $size), $m);
     return [curl_getinfo($ch, CURLINFO_HTTP_CODE), substr($raw, $size), $m[1] ?? ''];
 };
-[, $html] = $web2('GET', '/admin/login');
+[, $html] = $web2('GET', '/admin/login?clasico=1');
 check('portal: la entrada ofrece crear cuenta', str_contains($html, '/admin/crear-cuenta'));
 [, $html] = $web2('GET', '/admin/crear-cuenta');
 preg_match('/name="_csrf" value="([^"]+)"/', $html, $m);

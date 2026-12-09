@@ -118,7 +118,7 @@ final class AuthController extends ApiController
         $ctx = Auth::defaultContext($user, $requested);
         if ($ctx === null) {
             throw new ApiException(403, $user['is_superadmin']
-                ? 'No perteneces a ningún negocio activo. Entra al portal web para crear uno o añadirte.'
+                ? 'No perteneces a ningún negocio activo. Entra al portal web (/admin/login?clasico=1) para crear uno o añadirte.'
                 : 'No tienes acceso a ningún negocio activo. Habla con tu administrador.');
         }
         return $this->json(Auth::session($ctx));

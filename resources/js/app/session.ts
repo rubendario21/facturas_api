@@ -1,9 +1,11 @@
 import { reactive } from 'vue';
-import { api, loadTokens, saveTokens } from './api';
+import { api, appPath, loadTokens, portalSession, saveTokens } from './api';
 import type { Me } from './types';
 
 /** Sesión del usuario en el frontend web (la misma cuenta de la app). */
-export const session = reactive<{ me: Me | null; ready: boolean }>({ me: null, ready: false });
+export const session = reactive<{ me: Me | null; ready: boolean; portal: boolean }>({
+    me: null, ready: false, portal: false, // portal: al entrar se abrió también /admin
+});
 
 export async function loadMe(): Promise<Me | null> {
     if (!loadTokens()) {
@@ -35,13 +37,16 @@ async function enter(path: string, body: Record<string, string>): Promise<Me> {
         saveTokens(null);
         throw e;
     }
+    session.portal = await portalSession('POST');
     session.ready = true;
     return session.me;
 }
 
-export function logout(): void {
+export async function logout(): Promise<void> {
+    await portalSession('DELETE');
     saveTokens(null);
-    session.me = null;
+    // Recarga completa: no queda en memoria nada de la cuenta anterior.
+    location.assign(appPath('/entrar'));
 }
 
 /** Pantalla inicial según quién es y cómo está su suscripción. */

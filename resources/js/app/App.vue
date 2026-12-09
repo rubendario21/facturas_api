@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { session, logout } from './session';
 import { nextTheme, theme, themeNames } from './theme';
 import NavIcon from './components/NavIcon.vue';
 
 const route = useRoute();
-const router = useRouter();
 const me = computed(() => session.me);
 const showShell = computed(() => !route.meta.public && me.value);
 
@@ -90,10 +89,6 @@ const roleLabel = computed(() => (me.value?.user.is_superadmin ? 'Plataforma' : 
 const drawer = ref(false);
 watch(() => route.fullPath, () => (drawer.value = false));
 
-function exit() {
-    logout();
-    router.push('/entrar');
-}
 </script>
 
 <template>
@@ -149,7 +144,7 @@ function exit() {
                     <span class="vd-me__text"><strong>{{ me!.user.name }}</strong><span>Mi cuenta</span></span>
                 </a>
                 <button type="button" class="vd-ghost" title="Cambiar tema" @click="nextTheme"><NavIcon name="tema" /><span>{{ themeNames[theme] }}</span></button>
-                <button type="button" class="vd-ghost" @click="exit"><NavIcon name="salir" /><span>Salir</span></button>
+                <button type="button" class="vd-ghost" @click="logout"><NavIcon name="salir" /><span>Salir</span></button>
             </div>
         </aside>
 

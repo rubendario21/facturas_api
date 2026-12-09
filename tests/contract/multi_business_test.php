@@ -43,7 +43,7 @@ final class Browser
 
     public function login(string $user, string $pass): array
     {
-        $this->go('GET', '/admin/login');
+        $this->go('GET', '/admin/login?clasico=1');
         return $this->go('POST', '/admin/login', ['username' => $user, 'password' => $pass]);
     }
 }
@@ -165,6 +165,9 @@ check('un miembro sin acceso web no entra en la web', str_contains($html, 'no ti
 check('pero sí en la app', $st === 200);
 
 $web = new Browser($base);
+[, $appOnly] = api('POST', '/auth/login', ['username' => 'appA', 'password' => 'claveP1']);
+[$st] = api('POST', '/admin/sesion', null, $appOnly['access_token'] ?? '');
+check('ni abre el portal desde /app (403)', $st === 403, $st);
 [$st] = $web->login('webA', 'claveW1');
 check('un miembro con acceso web entra', $st === 302);
 [$st] = $web->go('GET', '/admin/equipo');
@@ -258,7 +261,7 @@ check('el administrador la quita', $st === 302 && str_ends_with((string) $loc, '
 [, $team] = $adminA->go('GET', '/admin/equipo');
 check('avisa y ya no aparece en el equipo', str_contains($team, 'ya no pertenece') && !str_contains($team, 'Temp A">') && !str_contains($team, 'tempA'), $team);
 [$st, , $loc] = $temp->go('GET', '/admin/resumen');
-check('se cierra su sesión web', $st === 302 && str_ends_with((string) $loc, '/admin/login'), [$st, $loc]);
+check('se cierra su sesión web', $st === 302 && str_contains((string) $loc, '/app/entrar'), [$st, $loc]);
 [$st] = api('GET', '/auth/me', null, $tempApi['access_token'] ?? '');
 check('y la de la app', $st === 401);
 [$st] = api('POST', '/auth/login', ['username' => 'tempA', 'password' => 'claveT1']);

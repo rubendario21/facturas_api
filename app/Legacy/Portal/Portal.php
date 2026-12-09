@@ -60,10 +60,16 @@ final class Portal
     private function dispatch(string $method, string $path): void
     {
         $this->startSession();
+        if ($path === '/sesion') {
+            $this->appSession($method);
+        }
         if ($method === 'POST') {
             $this->checkCsrf();
         }
         if ($path === '/login') {
+            if ($method !== 'POST' && !isset($_GET['clasico']) && !$this->loadUser()) {
+                $this->toLogin();
+            }
             $method === 'POST' ? $this->login() : $this->loginForm();
             return;
         }
@@ -72,7 +78,8 @@ final class Portal
             return;
         }
         if (!$this->loadUser()) {
-            $this->redirect('/login');
+            $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
+            $this->toLogin($method === 'GET' ? $path . ($query !== '' ? '?' . $query : '') : '/');
         }
 
         $uuid = '([0-9a-f-]{36})';
@@ -364,6 +371,42 @@ final class Portal
         return true;
     }
 
+    /** Lleva al login de /app, que al entrar vuelve a esta página del portal. */
+    private function toLogin(string $back = '/'): never
+    {
+        header('Location: ' . View::$root . '/app/entrar?volver=' . rawurlencode($back));
+        exit;
+    }
+
+    /**
+     * /admin/sesion: el login de /app abre (POST) y cierra (DELETE) también la
+     * sesión del portal. No lleva CSRF: exige el token de la API en la cabecera
+     * Authorization, o el método DELETE, que otro sitio no puede enviar porque
+     * /admin no responde a CORS.
+     */
+    private function appSession(string $method): never
+    {
+        $status = 405;
+        if ($method === 'DELETE') {
+            $_SESSION = [];
+            session_destroy();
+            $status = 204;
+        } elseif ($method === 'POST') {
+            // La sesión anterior, quizá de otra cuenta, no sigue abierta.
+            $_SESSION = ['csrf' => bin2hex(random_bytes(32))];
+            try {
+                $user = Auth::requireUser(request()->bearerToken());
+                $account = Database::one('SELECT * FROM users WHERE id = ?', [$user['id']]);
+                $status = $this->open($account) ? 204 : 403;
+            } catch (ApiException $e) {
+                $status = $e->status;
+            }
+        }
+        http_response_code($status);
+        exit;
+    }
+
+    /** Login propio del portal: solo con ?clasico=1, por si /app no está disponible. */
     private function loginForm(?string $error = null, string $username = ''): void
     {
         if ($this->loadUser()) {
@@ -383,16 +426,24 @@ final class Portal
             $this->loginForm($e->getMessage(), $username);
             return;
         }
-        $businesses = self::portalBusinesses($account);
-        if ($businesses === [] && !$account['is_superadmin']) {
+        if (!$this->open($account)) {
             $this->loginForm('Tu usuario no tiene acceso web. Usa la app o pide a tu administrador que lo active.', $username);
             return;
         }
-        // Entra en el último negocio que usó, si puede.
+        $this->redirect('/');
+    }
+
+    /** Abre la sesión en el último negocio que usó, si puede; false si no tiene acceso web. */
+    private function open(array $account): bool
+    {
+        $businesses = self::portalBusinesses($account);
+        if ($businesses === [] && !$account['is_superadmin']) {
+            return false;
+        }
         $last = (int) ($account['last_business_id'] ?? 0);
         $this->enter($account, in_array($last, array_map('intval', array_column($businesses, 'id')), true)
             ? $last : ($businesses[0]['id'] ?? null));
-        $this->redirect('/');
+        return true;
     }
 
     /** Abre la sesión de la cuenta en un negocio. */
@@ -440,7 +491,7 @@ final class Portal
     {
         $_SESSION = [];
         session_destroy();
-        $this->redirect('/login');
+        $this->toLogin();
     }
 
     private function switchBusiness(): void

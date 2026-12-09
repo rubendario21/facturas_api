@@ -175,6 +175,8 @@ Migraciones incluidas:
 
 ## Uso del portal web (`/admin`)
 
+Se entra por `/app/entrar`, que abre a la vez `/app` y `/admin`; salir de uno cierra los dos. Si `/app` no está disponible (por ejemplo, falta subir `public/build`), `/admin/login?clasico=1` muestra el login propio del portal.
+
 | Sección | Quién | Para qué |
 |---|---|---|
 | **Resumen** | todos | Lo que falta por cobrar, lo vencido, lo cobrado en el mes, las facturas vencidas a reclamar y los últimos pagos |
