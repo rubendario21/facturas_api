@@ -8,6 +8,7 @@ export const router = createRouter({
     routes: [
         { path: '/', redirect: () => (session.me ? homeFor(session.me) : '/entrar') },
         { path: '/entrar', component: () => import('./views/LoginView.vue'), meta: { public: true } },
+        { path: '/crear-cuenta', component: () => import('./views/RegisterView.vue'), meta: { public: true } },
         { path: '/suscripcion', component: () => import('./views/SubscriptionView.vue') },
         { path: '/configurar', component: () => import('./views/OnboardingView.vue') },
         { path: '/plataforma/suscripciones', component: () => import('./views/platform/SubscriptionsView.vue'), meta: { superadmin: true } },

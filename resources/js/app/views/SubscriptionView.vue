@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { api } from '../api';
-import { loadMe } from '../session';
+import { loadMe, session } from '../session';
 import { daysText, fmtDate, fmtDateTime, fmtMoney } from '../format';
 import type { MySubscription, Plan, SubscriptionPayment } from '../types';
 import StatusBadge from '../components/StatusBadge.vue';
@@ -9,6 +10,7 @@ import ReadBadge from '../components/ReadBadge.vue';
 import FileViewer from '../components/FileViewer.vue';
 import PayQr from '../components/PayQr.vue';
 
+const router = useRouter();
 const data = ref<MySubscription | null>(null);
 const error = ref('');
 const plan = ref<Plan>('monthly');
@@ -24,6 +26,9 @@ const viewer = ref<{ path: string; mime: string | null; title: string } | null>(
 const copied = ref(false);
 
 const sub = computed(() => data.value?.subscription);
+/** Le falta configurar el negocio y ya puede (activa, o con el pago en revisión). */
+const mustConfigure = computed(() => !!sub.value?.onboarding_pending && !!sub.value.can_configure
+    && !!session.me?.user.permissions.includes('emisor'));
 const pending = computed(() => data.value?.payments?.find((p) => p.status === 'pending') ?? null);
 const quote = computed(() => data.value?.quotes?.[plan.value]);
 
@@ -59,6 +64,10 @@ async function pay() {
         file.value = null;
         if (fileInput.value) fileInput.value.value = '';
         await load();
+        if (mustConfigure.value) {
+            await loadMe();
+            router.push('/configurar');
+        }
     } catch (e) {
         sendError.value = (e as Error).message;
     } finally {
@@ -107,9 +116,12 @@ onMounted(() => loadMe());
             <div v-if="sub.exempt" class="rounded-xl border border-line bg-paper p-4 text-sm text-muted">
                 Este negocio está <strong class="text-ink">exento</strong>: no paga suscripción y nunca se bloquea.
             </div>
+            <div v-else-if="pending && sub.blocked" class="rounded-xl border border-accent-2/40 bg-accent-2/10 p-4 text-sm">
+                <strong>Estamos revisando tu pago.</strong> En cuanto se apruebe se activan todos los módulos.
+            </div>
             <div v-else-if="sub.status === 'nueva'" class="rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm">
                 <strong class="text-accent">Activa tu cuenta.</strong> Paga la suscripción por llave y adjunta el comprobante.
-                Cuando lo aprobemos, tu negocio queda activo y podrás configurar sus datos.
+                Después configuras los datos de tu negocio mientras revisamos el pago.
             </div>
             <div v-else-if="sub.status === 'vencida'" class="rounded-xl border border-overdue/30 bg-overdue/5 p-4 text-sm text-overdue">
                 <strong>Tu suscripción venció.</strong> La app está bloqueada hasta que renueves.
@@ -117,8 +129,8 @@ onMounted(() => loadMe());
             <div v-else-if="sub.status === 'en_gracia' || sub.status === 'por_vencer'" class="rounded-xl border border-accent-2/40 bg-accent-2/10 p-4 text-sm text-pending">
                 Tu suscripción {{ daysText(sub.days_left) }}. Renueva a tiempo para no perder el acceso; los días se suman a tu vencimiento actual.
             </div>
-            <div v-if="sub.onboarding_pending && data?.is_admin && !sub.blocked" class="rounded-xl border border-paid/30 bg-paid/5 p-4 text-sm">
-                <strong class="text-paid">¡Tu cuenta está activa!</strong> Ahora
+            <div v-if="mustConfigure" class="rounded-xl border border-paid/30 bg-paid/5 p-4 text-sm">
+                <strong class="text-paid">{{ sub.blocked ? 'Recibimos tu comprobante.' : '¡Tu cuenta está activa!' }}</strong> Ahora
                 <RouterLink to="/configurar" class="font-semibold text-ink underline">configura los datos de tu negocio</RouterLink>.
             </div>
 

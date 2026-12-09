@@ -298,6 +298,10 @@ final class SubscriptionService
         if (!config('vendora.subscriptions.enforce', true) || !empty($ctx['is_superadmin'])) {
             $state['blocked'] = false;
         }
+        // Con la cuenta bloqueada, los datos del negocio se configuran solo si
+        // ya envió un comprobante que está en revisión.
+        $state['can_configure'] = !$state['blocked'] || Database::one(
+            'SELECT id FROM subscription_payments WHERE business_id = ? AND status = \'pending\'', [(int) $ctx['business_id']]) !== null;
         return $state;
     }
 
@@ -327,6 +331,21 @@ final class SubscriptionService
                 ? 'La cuenta del negocio aún no está activa. El administrador debe pagar la suscripción desde el portal web.'
                 : 'La suscripción del negocio venció. El administrador debe renovarla desde el portal web.');
         }
+    }
+
+    /** Si aún no puede configurar los datos del negocio, lanza 402. */
+    public static function assertCanConfigure(array $ctx): void
+    {
+        if (!self::forUser($ctx)['can_configure']) {
+            throw new ApiException(402, 'Primero paga la suscripción y adjunta el comprobante.');
+        }
+    }
+
+    /** ¿Faltan los datos básicos del negocio (los que exige facturar)? */
+    private static function needsConfiguration(int $businessId): bool
+    {
+        $issuer = Database::one('SELECT name, tax_id FROM issuer WHERE business_id = ?', [$businessId]);
+        return $issuer === null || trim($issuer['name']) === '' || trim($issuer['tax_id']) === '';
     }
 
     // ------------------------------------------------------------------- pagos
@@ -372,7 +391,13 @@ final class SubscriptionService
              $quote['offer']['id'] ?? null, $quote['offer']['name'] ?? null, $quote['special_amount'], $state['is_new'] ? 1 : 0,
              $name, $mime, $read['status'], $read['amount'], mb_substr($read['detail'], 0, 500), (int) $ctx['id']],
         );
-        return self::paymentOut(self::findPayment((int) Database::pdo()->lastInsertId()));
+        $paymentId = (int) Database::pdo()->lastInsertId();
+        // Cliente nuevo: mientras se revisa el pago, configura su negocio.
+        if ($state['is_new'] && self::needsConfiguration($businessId)) {
+            Database::exec('INSERT INTO subscriptions (business_id, onboarding_pending) VALUES (?, 1)
+                ON DUPLICATE KEY UPDATE onboarding_pending = 1', [$businessId]);
+        }
+        return self::paymentOut(self::findPayment($paymentId));
     }
 
     /**
@@ -408,7 +433,7 @@ final class SubscriptionService
             Database::exec(
                 'UPDATE subscriptions SET plan = ?, ends_on = ?, activated_at = COALESCE(activated_at, NOW()),
                    onboarding_pending = IF(?, 1, onboarding_pending) WHERE business_id = ?',
-                [$p['plan'], $end->format('Y-m-d'), $isNew ? 1 : 0, $businessId],
+                [$p['plan'], $end->format('Y-m-d'), $isNew && self::needsConfiguration($businessId) ? 1 : 0, $businessId],
             );
             // Pagar reactiva la cuenta del negocio si estaba desactivada.
             Database::exec('UPDATE businesses SET active = 1 WHERE id = ?', [$businessId]);
@@ -489,7 +514,15 @@ final class SubscriptionService
         return self::state($businessId);
     }
 
-    /** El administrador del negocio terminó de configurar sus datos. */
+    /** Al guardar los datos del negocio: si ya están los básicos, no se piden más. */
+    public static function issuerSaved(int $businessId): void
+    {
+        if (!self::needsConfiguration($businessId)) {
+            self::completeOnboarding($businessId);
+        }
+    }
+
+    /** Quien configura el negocio terminó de poner sus datos. */
     public static function completeOnboarding(int $businessId): void
     {
         Database::exec('UPDATE subscriptions SET onboarding_pending = 0 WHERE business_id = ?', [$businessId]);

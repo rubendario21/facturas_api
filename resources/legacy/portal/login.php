@@ -24,5 +24,6 @@
       </label>
       <button class="btn btn--primary btn--block" type="submit">Entrar</button>
     </form>
+    <p class="login__alt">¿No tienes cuenta? <a href="<?= View::url('/crear-cuenta') ?>">Crear cuenta</a></p>
   </div>
 </main>

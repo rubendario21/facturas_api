@@ -58,6 +58,26 @@ final class BusinessService
         });
     }
 
+    /**
+     * Alta del propio cliente ("Crear cuenta"): negocio nuevo, sin activar hasta que
+     * pague, y su primer usuario con el rol Vendedor, que aquí también puede
+     * configurar los datos del negocio. Devuelve [id negocio, id usuario].
+     */
+    public static function register(string $businessName, string $name, string $username, string $password): array
+    {
+        $businessName = Validate::text($businessName, 'El nombre del negocio', 150, true);
+        $name = Validate::text($name, 'Tu nombre', 120, true);
+        return Database::transaction(function () use ($businessName, $name, $username, $password) {
+            Database::exec('INSERT INTO businesses (name) VALUES (?)', [$businessName]);
+            $id = (int) Database::pdo()->lastInsertId();
+            Database::exec('INSERT INTO issuer (business_id, name, rev) VALUES (?, ?, ?)',
+                [$id, $businessName, Database::nextRev($id)]);
+            [, $sellerRoleId] = RoleService::createDefaults($id, Permissions::SELF_REGISTERED);
+            $user = UserService::create($id, $name, $username, $password, $sellerRoleId);
+            return [$id, (int) $user['id']];
+        });
+    }
+
     public static function update(int $id, array $changes): array
     {
         self::find($id);

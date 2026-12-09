@@ -38,6 +38,8 @@ async function submit() {
             <input id="p" v-model="password" type="password" class="field mb-4" autocomplete="current-password" required />
             <p v-if="error" class="mb-4 rounded-lg bg-overdue/10 px-3 py-2 text-sm text-overdue">{{ error }}</p>
             <button class="btn-primary w-full" :disabled="busy">{{ busy ? 'Entrando…' : 'Entrar' }}</button>
+            <p class="mt-5 text-center text-sm text-muted">¿No tienes cuenta?
+                <RouterLink to="/crear-cuenta" class="font-semibold text-ink underline">Crear cuenta</RouterLink></p>
         </form>
     </div>
 </template>

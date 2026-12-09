@@ -5,8 +5,13 @@ $v = $issuerRow ?? [];
 $val = fn(string $k, string $default = '') => $e($v[$k] ?? $default);
 ?>
 <header class="page-head">
-  <h1>Datos del emisor</h1>
-  <p class="muted">Aparecen en todas las facturas y recibos. La app los recibe al sincronizar.</p>
+  <?php if (!empty($blocked)): ?>
+    <h1>Configura tu negocio</h1>
+    <p class="muted">Recibimos tu comprobante. Mientras lo revisamos, completa los datos y el logo que saldrán en tus facturas.</p>
+  <?php else: ?>
+    <h1>Datos del emisor</h1>
+    <p class="muted">Aparecen en todas las facturas y recibos. La app los recibe al sincronizar.</p>
+  <?php endif; ?>
 </header>
 
 <?php if ($error): ?><?= View::alert($error) ?><?php endif; ?>

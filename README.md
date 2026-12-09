@@ -262,6 +262,8 @@ La de concurrencia necesita un servidor que atienda peticiones en paralelo, como
 |---|---|---|---|
 | GET | `/status` | todos | Estado; `needs_setup` si el servidor está vacío |
 | POST | `/auth/setup` | — | Alta inicial: primer negocio y superadministrador (solo la primera vez) |
+| POST | `/auth/register` | — | `{business_name, name, username, password}` → negocio nuevo sin activar; el usuario queda como Vendedor con permiso de datos del negocio y portal web |
+| GET / PATCH | `/issuer` | permiso `emisor` | Datos y logo del negocio; también con la cuenta bloqueada si hay un pago en revisión |
 | POST | `/auth/login` | — | `{username, password, business_id?}` → sesión en el último negocio usado (o el indicado) |
 | POST | `/auth/refresh` | — | `{refresh_token}` → nuevos tokens |
 | GET | `/auth/me` | usuario | Usuario, negocio actual y lista de negocios |

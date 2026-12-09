@@ -292,5 +292,89 @@ check('el superadministrador puede dejar un negocio exento', $r['subscription'][
 [$s, $r] = call('DELETE', "/platform/offers/$welcome", null, $root);
 check('y eliminar una oferta', $s === 200, $r);
 
+echo "Crear cuenta desde la app\n";
+$new = ['business_name' => 'Café Luna', 'name' => 'Luna', 'username' => 'luna', 'password' => 'secreto3'];
+[$s, $r] = call('POST', '/auth/register', ['password' => '123'] + $new);
+check('una contraseña corta se rechaza (422)', $s === 422, $r);
+[$s, $r] = call('POST', '/auth/register', ['username' => 'ana'] + $new);
+check('un usuario que ya existe se rechaza (409)', $s === 409, $r);
+[, $r] = call('GET', '/platform/subscriptions', null, $root);
+check('y no deja un negocio a medias', !in_array('Café Luna', array_column($r['businesses'], 'name'), true), $r);
+[$s, $reg] = call('POST', '/auth/register', $new);
+$luna = $reg['access_token'] ?? '';
+$lunaBusiness = $reg['business']['id'] ?? 0;
+check('crea la cuenta y entra', $s === 201 && $luna !== '' && $reg['business']['name'] === 'Café Luna', $reg);
+check('con el rol Vendedor, que puede configurar el negocio pero no administrar', $reg['user']['role_name'] === 'Vendedor'
+    && $reg['user']['role'] === 'member' && $reg['user']['is_superadmin'] === false
+    && $reg['user']['permissions'] === ['facturas', 'pagos', 'inventario', 'emisor', 'web'], $reg);
+check('queda bloqueada hasta pagar', $reg['subscription']['blocked'] === true && $reg['subscription']['status'] === 'nueva', $reg);
+[$s, $r] = call('PATCH', '/issuer', ['name' => 'X', 'tax_id' => '1'], $luna);
+check('antes de enviar el comprobante no configura el negocio (402)', $s === 402, $r);
+[, $mine] = call('GET', '/subscription', null, $luna);
+[$s, $paid] = call('POST', '/subscription/payments', ['plan' => 'monthly'], $luna,
+    ['proof' => receipt($mine['quotes']['monthly']['amount_due'])]);
+check('al enviar el comprobante se le pide configurar el negocio', $s === 201
+    && $paid['subscription']['onboarding_pending'] === true && $paid['subscription']['blocked'] === true, $paid);
+[$s, $r] = call('GET', '/issuer', null, $luna);
+check('ve los datos con el nombre que registró', $s === 200 && $r['issuer']['name'] === 'Café Luna', $r);
+$logo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+[$s, $r] = call('PATCH', '/issuer', ['logo' => base64_encode('no es imagen')], $luna);
+check('un logo que no es imagen se rechaza (422)', $s === 422, $r);
+[$s, $r] = call('PATCH', '/issuer', ['name' => 'Café Luna SAS', 'tax_id' => '900.1', 'logo' => $logo], $luna);
+check('guarda los datos y el logo con el pago en revisión', $s === 200 && $r['issuer']['logo'] === $logo
+    && $r['subscription']['onboarding_pending'] === false, $r);
+[$s] = call('POST', '/sync', ['cursor' => 0, 'changes' => []], $luna);
+check('lo demás sigue bloqueado hasta aprobar el pago (402)', $s === 402, $s);
+[$s, $r] = call('POST', "/platform/payments/{$paid['payment']['id']}/process", [], $root);
+check('al aprobar queda activa y no se le pide configurar otra vez', $s === 200
+    && $r['subscription']['status'] === 'activa' && $r['subscription']['onboarding_pending'] === false, $r);
+[$s, $r] = call('POST', '/sync', ['cursor' => 0, 'changes' => []], $luna);
+check('y la app recibe los datos y el logo', $s === 200 && $r['issuer']['name'] === 'Café Luna SAS' && $r['issuer']['logo'] === $logo, $r);
+echo "Crear cuenta desde el portal\n";
+$jar2 = tempnam(sys_get_temp_dir(), 'jar');
+$web2 = function (string $method, string $path, array $form = [], bool $multipart = false) use ($base, $jar2): array {
+    $ch = curl_init($base . $path);
+    curl_setopt_array($ch, [
+        CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true,
+        CURLOPT_COOKIEJAR => $jar2, CURLOPT_COOKIEFILE => $jar2,
+        CURLOPT_POSTFIELDS => $method === 'POST' ? ($multipart ? $form : http_build_query($form)) : null,
+    ]);
+    $raw = (string) curl_exec($ch);
+    $size = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    preg_match('/^Location:\s*(\S+)/mi', substr($raw, 0, $size), $m);
+    return [curl_getinfo($ch, CURLINFO_HTTP_CODE), substr($raw, $size), $m[1] ?? ''];
+};
+[, $html] = $web2('GET', '/admin/login');
+check('portal: la entrada ofrece crear cuenta', str_contains($html, '/admin/crear-cuenta'));
+[, $html] = $web2('GET', '/admin/crear-cuenta');
+preg_match('/name="_csrf" value="([^"]+)"/', $html, $m);
+$form = ['_csrf' => $m[1] ?? '', 'business_name' => 'Taller Sol', 'name' => 'Sol', 'username' => 'sol', 'password' => 'secreto4', 'password2' => 'otra'];
+[$s, $html] = $web2('POST', '/admin/crear-cuenta', $form);
+check('portal: contraseñas distintas, vuelve al formulario con lo escrito', $s === 200
+    && str_contains($html, 'no coinciden') && str_contains($html, 'Taller Sol'), $s);
+[$s, , $loc] = $web2('POST', '/admin/crear-cuenta', ['password2' => 'secreto4'] + $form);
+check('portal: crea la cuenta y pasa a pagar', $s === 302 && str_ends_with($loc, '/admin/suscripcion'), [$s, $loc]);
+[$s, , $loc] = $web2('GET', '/admin/emisor');
+check('portal: sin comprobante no configura el negocio', $s === 302 && str_ends_with($loc, '/admin/suscripcion'), [$s, $loc]);
+[$s, , $loc] = $web2('POST', '/admin/suscripcion/pagar', ['_csrf' => $form['_csrf'], 'plan' => 'monthly',
+    'proof' => receipt($mine['quotes']['monthly']['amount_due'])], true);
+check('portal: al enviar el comprobante pasa a los datos del negocio', $s === 302 && str_ends_with($loc, '/admin/emisor'), [$s, $loc]);
+[$s, $html] = $web2('GET', '/admin/emisor');
+check('portal: y los abre con el pago en revisión', $s === 200 && str_contains($html, 'Configura tu negocio'), $s);
+[$s, , $loc] = $web2('POST', '/admin/emisor', ['_csrf' => $form['_csrf'], 'name' => 'Taller Sol', 'tax_id' => '901',
+    'currency' => '$', 'default_tax_rate' => '19', 'sale_factor' => '1,3']);
+check('portal: guarda los datos y vuelve a la suscripción', $s === 302 && str_ends_with($loc, '/admin/suscripcion'), [$s, $loc]);
+[$s, , $loc] = $web2('GET', '/admin/facturas');
+check('portal: los módulos siguen bloqueados hasta aprobar', $s === 302 && str_ends_with($loc, '/admin/suscripcion'), [$s, $loc]);
+unlink($jar2);
+
+for ($i = 0; $i < 25; $i++) {
+    [$s] = call('POST', '/auth/register', ['username' => "masivo$i"] + $new);
+    if ($s === 429) {
+        break;
+    }
+}
+check('limita las altas masivas desde una misma conexión (429)', $s === 429, $s);
+
 echo $failures === 0 ? "\nTODO CORRECTO\n" : "\n$failures PRUEBA(S) FALLIDA(S)\n";
 exit($failures === 0 ? 0 : 1);

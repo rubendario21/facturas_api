@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\ApiException;
 use App\Domain\Auth;
+use App\Domain\BusinessService;
 use App\Domain\Database;
 use App\Domain\RoleService;
 use App\Domain\SubscriptionService;
@@ -17,6 +18,10 @@ final class AuthController extends ApiController
 {
     private const MAX_ATTEMPTS = 5;
     private const LOCK_MINUTES = 15;
+    /** Altas por hora desde una misma IP (los celulares pueden compartirla). */
+    private const MAX_REGISTRATIONS = 20;
+    /** Marca de las altas en login_attempts; '#' no vale en un usuario real. */
+    private const REGISTER_KEY = '#registro';
 
     /** Estado del servidor; indica si falta crear el primer administrador. */
     public function status(): JsonResponse
@@ -65,6 +70,41 @@ final class AuthController extends ApiController
             return Auth::context(Database::one('SELECT * FROM users WHERE id = ?', [$userId]), $businessId);
         });
         return $this->json(Auth::session($ctx));
+    }
+
+    /**
+     * "Crear cuenta": {business_name, name, username, password} →
+     * negocio nuevo sin activar y sesión de su usuario, que debe pagar.
+     */
+    public function register(Request $request): JsonResponse
+    {
+        $password = $this->body($request)['password'] ?? '';
+        [$user, $businessId] = self::createAccount((string) $request->ip(), $this->str($request, 'business_name'),
+            $this->str($request, 'name'), $this->str($request, 'username'), is_string($password) ? $password : '');
+        return $this->json(Auth::session(Auth::context($user, $businessId)), 201);
+    }
+
+    /** Alta con límite por conexión; la usan la API y el portal. Devuelve [cuenta, id negocio]. */
+    public static function createAccount(string $ip, string $businessName, string $name, string $username, string $password): array
+    {
+        if (Database::one('SELECT id FROM users LIMIT 1') === null) {
+            throw new ApiException(409, 'El servidor aún no está configurado.');
+        }
+        if (trim($businessName) === '' || trim($name) === '') {
+            throw new ApiException(422, 'Indica el nombre del negocio y tu nombre.');
+        }
+        Auth::validateUsername($username);
+        Auth::validatePassword($password);
+
+        $recent = (int) Database::one('SELECT COUNT(*) AS n FROM login_attempts
+            WHERE ip = ? AND username = ? AND created_at > NOW() - INTERVAL 60 MINUTE', [$ip, self::REGISTER_KEY])['n'];
+        if ($recent >= self::MAX_REGISTRATIONS) {
+            throw new ApiException(429, 'Se crearon demasiadas cuentas desde esta conexión. Inténtalo más tarde.');
+        }
+        Database::exec('INSERT INTO login_attempts (ip, username) VALUES (?, ?)', [$ip, self::REGISTER_KEY]);
+
+        [$businessId, $userId] = BusinessService::register($businessName, $name, $username, $password);
+        return [Database::one('SELECT * FROM users WHERE id = ?', [$userId]), $businessId];
     }
 
     /** {username, password, business_id?} → sesión en ese negocio (o el último usado). */

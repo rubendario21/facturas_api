@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api';
-import { loadMe } from '../session';
+import { loadMe, session } from '../session';
 
-// Configuración inicial del negocio recién activado: los datos que salen en
-// las facturas. Se guardan con la misma sincronización que usa la app.
+// Configuración inicial del negocio: los datos y el logo que salen en las
+// facturas. Se puede hacer mientras se revisa el primer pago.
 const router = useRouter();
 const form = reactive({
     name: '', tax_id: '', address: '', city: '', phone: '', email: '',
@@ -13,11 +13,32 @@ const form = reactive({
 });
 const error = ref('');
 const saving = ref(false);
+/** Logo en base64 (PNG o JPG); solo se envía si se cambió. */
+const logo = ref<string | null>(null);
+const logoChanged = ref(false);
+const logoSrc = computed(() => logo.value && `data:image/${logo.value.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${logo.value}`);
+
+function pickLogo(e: Event) {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 1024 * 1024) {
+        error.value = 'El logo debe ser PNG o JPG y pesar máximo 1 MB.';
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+        logo.value = String(reader.result).split(',')[1] ?? null;
+        logoChanged.value = true;
+        error.value = '';
+    };
+    reader.readAsDataURL(file);
+}
 
 onMounted(async () => {
     try {
-        const pull = await api<{ issuer: Record<string, unknown> | null }>('POST', '/sync', { cursor: 0, changes: [] });
+        const pull = await api<{ issuer: Record<string, unknown> | null }>('GET', '/issuer');
         if (pull.issuer) {
+            logo.value = (pull.issuer.logo as string | null) ?? null;
             for (const key of Object.keys(form) as (keyof typeof form)[]) {
                 const value = pull.issuer[key];
                 if (value !== undefined && value !== null) (form as Record<string, unknown>)[key] = value;
@@ -36,13 +57,11 @@ async function save() {
     saving.value = true;
     error.value = '';
     try {
-        const res = await api<{ results: { status: string; message?: string }[] }>('POST', '/sync', {
-            cursor: 0,
-            changes: [{ type: 'issuer_update', data: { ...form, default_tax_rate: Number(form.default_tax_rate) } }],
+        await api('PATCH', '/issuer', {
+            ...form,
+            default_tax_rate: Number(form.default_tax_rate),
+            ...(logoChanged.value ? { logo: logo.value } : {}),
         });
-        const result = res.results[0];
-        if (result?.status !== 'ok') throw new Error(result?.message ?? 'No se pudieron guardar los datos.');
-        await api('POST', '/subscription/onboarding');
         await loadMe();
         router.push('/suscripcion');
     } catch (e) {
@@ -69,9 +88,21 @@ const fields: { key: keyof typeof form; label: string; type?: string; required?:
     <div class="mx-auto max-w-3xl space-y-6">
         <div>
             <h1 class="text-2xl font-bold text-ink">Configura tu negocio</h1>
-            <p class="text-sm text-muted">Tu cuenta ya está activa. Estos datos aparecen en tus facturas y recibos; puedes cambiarlos después.</p>
+            <p class="text-sm text-muted">
+                {{ session.me?.subscription.blocked ? 'Recibimos tu comprobante y lo estamos revisando.' : 'Tu cuenta ya está activa.' }}
+                Estos datos aparecen en tus facturas y recibos; puedes cambiarlos después.</p>
         </div>
         <form class="card grid gap-4 sm:grid-cols-2" @submit.prevent="save">
+            <div class="flex items-center gap-4 sm:col-span-2">
+                <div class="grid size-24 shrink-0 place-items-center rounded-xl border border-line bg-white p-2">
+                    <img v-if="logoSrc" :src="logoSrc" alt="Logo del negocio" class="max-h-full max-w-full object-contain" />
+                    <span v-else class="text-xs text-muted">Sin logo</span>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <label class="label" for="logo">Logo (PNG o JPG, máximo 1 MB)</label>
+                    <input id="logo" type="file" accept="image/png,image/jpeg" class="field" @change="pickLogo" />
+                </div>
+            </div>
             <div v-for="f in fields" :key="f.key" :class="f.wide ? 'sm:col-span-2' : ''">
                 <label class="label" :for="f.key">{{ f.label }} <span v-if="f.required" class="text-overdue">*</span></label>
                 <input :id="f.key" v-model="form[f.key]" :type="f.type ?? 'text'" class="field" :required="f.required"

@@ -51,7 +51,8 @@ final class SubscriptionController extends ApiController
         $proof = $this->upload($request, 'proof', 'Adjunta el comprobante del pago (obligatorio).');
         $payment = SubscriptionService::submitPayment($ctx, (string) $request->input('plan', ''),
             $proof->getRealPath(), (string) $proof->getMimeType(), $reader);
-        return $this->json(['payment' => $payment, 'message' => SubscriptionService::paymentMessage($payment)], 201);
+        return $this->json(['payment' => $payment, 'message' => SubscriptionService::paymentMessage($payment),
+            'subscription' => SubscriptionService::forUser($ctx)], 201);
     }
 
     public function myProof(Request $request, string $id): BinaryFileResponse
@@ -65,13 +66,10 @@ final class SubscriptionController extends ApiController
         return $this->file($path, $mime, 'comprobante-' . $payment['id']);
     }
 
-    /** El administrador terminó de configurar los datos del negocio. */
+    /** Quien configura el negocio (permiso "emisor") terminó de poner sus datos. */
     public function onboardingDone(Request $request): JsonResponse
     {
-        $ctx = $this->user($request);
-        if ($ctx['role'] !== 'admin') {
-            throw new ApiException(403, 'Solo el administrador del negocio puede hacer esto.');
-        }
+        $ctx = $this->permission($request, 'emisor');
         SubscriptionService::completeOnboarding((int) $ctx['business_id']);
         return $this->json(['subscription' => SubscriptionService::state((int) $ctx['business_id'])]);
     }

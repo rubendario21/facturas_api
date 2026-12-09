@@ -67,6 +67,10 @@ final class Portal
             $method === 'POST' ? $this->login() : $this->loginForm();
             return;
         }
+        if ($path === '/crear-cuenta') {
+            $method === 'POST' ? $this->register() : $this->registerForm();
+            return;
+        }
         if (!$this->loadUser()) {
             $this->redirect('/login');
         }
@@ -153,8 +157,10 @@ final class Portal
             if ($needs !== null && $needs !== 'super' && $this->user === null) {
                 $this->redirect('/negocios');
             }
-            // Cuenta inactiva (nueva sin pagar o vencida): solo queda el pago.
-            if ($needs !== null && $needs !== 'super' && $this->isBlocked()) {
+            // Cuenta inactiva (nueva sin pagar o vencida): solo queda el pago y,
+            // con el comprobante en revisión, los datos del negocio.
+            if ($needs !== null && $needs !== 'super' && $this->isBlocked()
+                && !($needs === 'emisor' && $this->subscription['can_configure'])) {
                 $this->redirect('/suscripcion');
             }
             if ($needs !== null && $needs !== 'super' && $needs !== 'negocio' && !$this->can($needs)) {
@@ -241,7 +247,9 @@ final class Portal
             $this->redirect('/suscripcion');
         }
         $this->flash($payment['read_status'] === 'match' ? 'ok' : 'warn', SubscriptionService::paymentMessage($payment));
-        $this->redirect('/suscripcion');
+        // Cliente nuevo: mientras se revisa el pago, configura su negocio.
+        $state = SubscriptionService::forUser($this->user);
+        $this->redirect($state['onboarding_pending'] && $this->can('emisor') ? '/emisor' : '/suscripcion');
     }
 
     /** ¿Tiene el rol actual este permiso en el negocio actual? */
@@ -375,15 +383,51 @@ final class Portal
             $this->loginForm('Tu usuario no tiene acceso web. Usa la app o pide a tu administrador que lo active.', $username);
             return;
         }
+        // Entra en el último negocio que usó, si puede.
+        $last = (int) ($account['last_business_id'] ?? 0);
+        $this->enter($account, in_array($last, array_map('intval', array_column($businesses, 'id')), true)
+            ? $last : ($businesses[0]['id'] ?? null));
+        $this->redirect('/');
+    }
+
+    /** Abre la sesión de la cuenta en un negocio. */
+    private function enter(array $account, mixed $businessId): void
+    {
         session_regenerate_id(true);
         $_SESSION['uid'] = (int) $account['id'];
         $_SESSION['ver'] = (int) $account['token_version'];
         $_SESSION['last'] = time();
-        // Entra en el último negocio que usó, si puede.
-        $last = (int) ($account['last_business_id'] ?? 0);
-        $_SESSION['bid'] = in_array($last, array_map('intval', array_column($businesses, 'id')), true)
-            ? $last : ($businesses[0]['id'] ?? null);
-        $this->redirect('/');
+        $_SESSION['bid'] = $businessId;
+    }
+
+    private function registerForm(?string $error = null, array $values = []): void
+    {
+        if ($this->loadUser()) {
+            $this->redirect('/');
+        }
+        echo View::render('register', ['error' => $error, 'values' => $values,
+            'csrf' => $_SESSION['csrf'], 'title' => 'Crear cuenta'], 'bare');
+    }
+
+    /** "Crear cuenta": negocio nuevo y su usuario, que pasa a pagar la suscripción. */
+    private function register(): void
+    {
+        $post = fn(string $key) => is_string($_POST[$key] ?? null) ? $_POST[$key] : '';
+        $values = ['business_name' => trim($post('business_name')), 'name' => trim($post('name')),
+            'username' => trim($post('username'))];
+        try {
+            if ($post('password') !== $post('password2')) {
+                throw new ApiException(422, 'Las contraseñas no coinciden.');
+            }
+            [$account, $businessId] = AuthController::createAccount($_SERVER['REMOTE_ADDR'] ?? '',
+                $values['business_name'], $values['name'], $values['username'], $post('password'));
+        } catch (ApiException $e) {
+            $this->registerForm($e->getMessage(), $values);
+            return;
+        }
+        $this->enter($account, $businessId);
+        $this->flash('ok', 'Cuenta creada. Paga la suscripción y adjunta el comprobante para continuar.');
+        $this->redirect('/suscripcion');
     }
 
     private function logout(): void
@@ -1227,6 +1271,10 @@ final class Portal
         if ($result['status'] !== 'ok') {
             $this->issuerForm($result['message']);
             return;
+        }
+        if ($this->isBlocked()) {
+            $this->flash('ok', 'Datos del negocio guardados. Podrás usar los módulos en cuanto se apruebe tu pago.');
+            $this->redirect('/suscripcion');
         }
         $this->flash('ok', 'Datos del emisor guardados. La app los recibirá al sincronizar.');
         $this->redirect('/emisor');

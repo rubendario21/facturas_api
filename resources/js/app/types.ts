@@ -12,6 +12,8 @@ export interface SubscriptionState {
     exempt: boolean;
     activated_at: string | null;
     onboarding_pending: boolean;
+    /** Puede guardar los datos del negocio (activa, o con el pago en revisión). */
+    can_configure?: boolean;
     special_discount: SpecialDiscount | null;
 }
 

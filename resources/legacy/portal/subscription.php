@@ -25,6 +25,10 @@ $statusText = match ($sub['status']) {
     'exenta' => 'Este negocio no paga suscripción y nunca se bloquea.',
     default => 'Puedes renovar cuando quieras; los días se suman a tu vencimiento actual.',
 };
+if ($pending && !empty($blocked)) {
+    $statusTitle = 'Estamos revisando tu pago';
+    $statusText = 'En cuanto se apruebe se activan todos los módulos.';
+}
 $planLabel = ['monthly' => 'Mensual', 'annual' => 'Anual'];
 ?>
 <?= app(\Illuminate\Foundation\Vite::class)('resources/js/portal/subscription.ts') ?>
@@ -59,6 +63,10 @@ $planLabel = ['monthly' => 'Mensual', 'annual' => 'Anual'];
       <?php else: ?>
         <p class="sub-warn">No pudimos verificar automáticamente el valor del comprobante, pero quedó adjunto.
           <strong>Valida con el administrador del aplicativo</strong> para que apruebe el pago.</p>
+      <?php endif; ?>
+      <?php if (!empty($blocked) && $can('emisor')): ?>
+        <p><a class="btn<?= $sub['onboarding_pending'] ? ' btn--primary' : '' ?>" href="<?= View::url('/emisor') ?>"><?=
+          $sub['onboarding_pending'] ? 'Configurar mi negocio' : 'Editar datos del negocio' ?></a></p>
       <?php endif; ?>
     </section>
   <?php else: ?>

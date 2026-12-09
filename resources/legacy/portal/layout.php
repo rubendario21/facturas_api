@@ -47,6 +47,9 @@ if ($subscription !== null && !$subscription['exempt']) {
 // Cuenta inactiva: los módulos se bloquean y solo queda la suscripción.
 if (!empty($blocked)) {
     $menu = [['suscripcion', 'Mi suscripción', '/suscripcion']];
+    if (!empty($subscription['can_configure']) && $can('emisor')) {
+        $menu[] = ['emisor', 'Datos del negocio', '/emisor'];
+    }
 }
 $href = fn(string $path) => str_contains($path, '/app/') ? $e($path) : View::url($path);
 $initials = implode('', array_map(fn($p) => mb_strtoupper(mb_substr($p, 0, 1)),

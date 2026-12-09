@@ -74,13 +74,13 @@ final class RoleService
     }
 
     /** Roles con los que nace un negocio. Devuelve [id Administrador, id Vendedor]. */
-    public static function createDefaults(int $businessId): array
+    public static function createDefaults(int $businessId, array $sellerPermissions = Permissions::SELLER): array
     {
         Database::exec('INSERT INTO roles (business_id, name, is_admin, permissions) VALUES (?, ?, 1, \'\')',
             [$businessId, self::ADMIN_NAME]);
         $admin = (int) Database::pdo()->lastInsertId();
         Database::exec('INSERT INTO roles (business_id, name, permissions) VALUES (?, ?, ?)',
-            [$businessId, self::SELLER_NAME, implode(',', Permissions::SELLER)]);
+            [$businessId, self::SELLER_NAME, Permissions::encode($sellerPermissions)]);
         return [$admin, (int) Database::pdo()->lastInsertId()];
     }
 

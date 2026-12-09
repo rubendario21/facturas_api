@@ -55,7 +55,7 @@ const menu = computed<Entry[]>(() => {
             { label: 'Planes y ofertas', icon: 'planes', to: '/plataforma/planes' },
         ]);
     }
-    if (m.user.role === 'admin' && m.subscription.onboarding_pending && !blocked) {
+    if (m.user.permissions.includes('emisor') && m.subscription.onboarding_pending && m.subscription.can_configure) {
         entries.push({ label: 'Configurar negocio', icon: 'emisor', to: '/configurar' });
     }
     if (!m.subscription.exempt) {

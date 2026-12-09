@@ -39,6 +39,13 @@ final class Permissions
     /** Permisos del rol "Vendedor" que se crea con cada negocio. */
     public const SELLER = ['facturas', 'pagos', 'inventario'];
 
+    /**
+     * Permisos del rol "Vendedor" cuando el negocio lo crea el propio cliente
+     * ("Crear cuenta" en la app o la web): además configura los datos y el
+     * logo de su negocio y usa el portal web.
+     */
+    public const SELF_REGISTERED = [...self::SELLER, 'emisor', 'web'];
+
     public const REPORT_PREFIX = 'informe:';
 
     /** Grupos con sus permisos, incluidos los informes: [grupo => [clave => etiqueta]]. */

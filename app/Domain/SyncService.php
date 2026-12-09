@@ -575,6 +575,7 @@ final class SyncService
                 "UPDATE issuer SET $sets, rev = ? WHERE business_id = ?",
                 [...array_values($fields), $rev, $this->businessId],
             );
+            SubscriptionService::issuerSaved($this->businessId);
             return $this->ok(['issuer' => $this->issuer()]);
         });
     }
@@ -612,7 +613,7 @@ final class SyncService
         return $row ? self::invoiceOut($row) : null;
     }
 
-    private function issuer(): ?array
+    public function issuer(): ?array
     {
         $row = Database::one('SELECT * FROM issuer WHERE business_id = ?', [$this->businessId]);
         return $row ? self::issuerOut($row) : null;

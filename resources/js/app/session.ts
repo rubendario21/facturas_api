@@ -19,8 +19,14 @@ export async function loadMe(): Promise<Me | null> {
     return session.me;
 }
 
-export async function login(username: string, password: string): Promise<Me> {
-    const tokens = await api<{ access_token: string; refresh_token: string }>('POST', '/auth/login', { username, password });
+export const login = (username: string, password: string): Promise<Me> => enter('/auth/login', { username, password });
+
+/** "Crear cuenta": negocio nuevo, que debe pagar la suscripción para activarse. */
+export const register = (data: { business_name: string; name: string; username: string; password: string }): Promise<Me> =>
+    enter('/auth/register', data);
+
+async function enter(path: string, body: Record<string, string>): Promise<Me> {
+    const tokens = await api<{ access_token: string; refresh_token: string }>('POST', path, body);
     saveTokens(tokens);
     try {
         // Sin pasar por loadMe, para mostrar el error real si falla.
@@ -41,6 +47,6 @@ export function logout(): void {
 /** Pantalla inicial según quién es y cómo está su suscripción. */
 export function homeFor(me: Me): string {
     if (me.user.is_superadmin) return '/plataforma/suscripciones';
-    if (me.user.role === 'admin' && me.subscription.onboarding_pending && !me.subscription.blocked) return '/configurar';
+    if (me.user.permissions.includes('emisor') && me.subscription.onboarding_pending && me.subscription.can_configure) return '/configurar';
     return '/suscripcion';
 }
