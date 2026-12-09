@@ -9,7 +9,7 @@ const styles: Record<SubscriptionStatus, string> = {
     por_vencer: 'bg-accent-2/20 text-pending',
     en_gracia: 'bg-accent/10 text-accent',
     vencida: 'bg-overdue/10 text-overdue',
-    nueva: 'bg-slate-200 text-slate-700',
+    nueva: 'bg-line text-muted',
 };
 const labels: Record<SubscriptionStatus, string> = {
     activa: 'Activa', exenta: 'Exenta', por_vencer: 'Por vencer',

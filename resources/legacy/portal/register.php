@@ -1,4 +1,5 @@
 <?php
+use App\Domain\SubscriptionService;
 use App\Legacy\Portal\View;
 
 $val = fn(string $k) => $e($values[$k] ?? '');
@@ -11,6 +12,21 @@ $val = fn(string $k) => $e($values[$k] ?? '');
   <div class="login__panel">
     <h1>Crea tu cuenta</h1>
     <p class="muted">La misma cuenta te sirve en la app y en la web.</p>
+
+    <?php foreach ($offers as $o): ?>
+      <section class="offer-card">
+        <span class="offer-card__tag">Oferta</span>
+        <h2><?= $e($o['name']) ?></h2>
+        <?php if ($o['description'] !== ''): ?><p><?= nl2br($e($o['description'])) ?></p><?php endif; ?>
+        <p class="offer-card__summary"><?= $e($o['summary']) ?></p>
+        <ul>
+          <?php foreach ($o['plans'] as $p): ?>
+            <li><?= $e($p['plan_label']) ?>: <s><?= $e(SubscriptionService::fmt($p['base_amount'])) ?></s>
+              <strong><?= $e(SubscriptionService::fmt($p['amount_due'])) ?></strong></li>
+          <?php endforeach; ?>
+        </ul>
+      </section>
+    <?php endforeach; ?>
 
     <?php if ($error): ?>
       <?= View::alert($error) ?>

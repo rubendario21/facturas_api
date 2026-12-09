@@ -37,11 +37,14 @@ if ($isSuper) {
     $group('Plataforma', 'negocios', [
         ['negocios', 'Negocios', '/negocios'],
         ['suscripciones', 'Suscripciones', View::$root . '/app/plataforma/suscripciones'],
+        ['ingresos', 'Informe de ingresos', View::$root . '/app/plataforma/ingresos'],
+        ['pagos', 'Historial de pagos', View::$root . '/app/plataforma/pagos'],
         ['planes', 'Planes y ofertas', View::$root . '/app/plataforma/planes'],
     ]);
 }
-// Cualquier usuario del negocio paga la suscripción (si no está exento).
-if ($subscription !== null && !$subscription['exempt']) {
+// Cualquier usuario del negocio paga la suscripción (si no está exento). El
+// superadministrador no paga: la gestiona en Plataforma.
+if (!$isSuper && $subscription !== null && !$subscription['exempt']) {
     $menu[] = ['suscripcion', 'Mi suscripción', '/suscripcion'];
 }
 // Cuenta inactiva: los módulos se bloquean y solo queda la suscripción.
@@ -73,6 +76,7 @@ $roleLabel = $user === null ? 'Plataforma' : (string) $user['role_name'];
   <link rel="icon" type="image/png" href="<?= View::asset('brand/favicon.png') ?>">
   <link rel="apple-touch-icon" href="<?= View::asset('brand/apple-touch-icon.png') ?>">
   <link rel="stylesheet" href="<?= View::asset('portal.css') ?>">
+  <link rel="stylesheet" href="<?= View::asset('search-select.css') ?>">
 </head>
 <body>
 <div class="shell">
@@ -159,7 +163,7 @@ $roleLabel = $user === null ? 'Plataforma' : (string) $user['role_name'];
   </aside>
 
   <main class="main" id="contenido">
-    <?php if ($subscription !== null && empty($blocked) && $section !== 'suscripcion' && in_array($subscription['status'], ['por_vencer', 'en_gracia'], true)):
+    <?php if (!$isSuper && $subscription !== null && empty($blocked) && $section !== 'suscripcion' && in_array($subscription['status'], ['por_vencer', 'en_gracia'], true)):
         $days = (int) $subscription['days_left'];
         $grace = $subscription['status'] === 'en_gracia'; ?>
       <div class="notice" role="status" style="<?= $grace ? 'background:color-mix(in srgb,var(--overdue) 10%,transparent)' : '' ?>">
@@ -209,6 +213,7 @@ $roleLabel = $user === null ? 'Plataforma' : (string) $user['role_name'];
 </div>
 
 <script src="<?= View::asset('vendor/bootstrap.bundle.min.js') ?>"></script>
+<script src="<?= View::asset('search-select.js') ?>"></script>
 <script src="<?= View::asset('portal.js') ?>"></script>
 </body>
 </html>

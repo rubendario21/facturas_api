@@ -160,10 +160,10 @@ onMounted(() => loadMe());
                         <button v-for="p in (['monthly', 'annual'] as Plan[])" :key="p" type="button"
                             role="radio" :aria-checked="plan === p"
                             class="relative rounded-2xl border-2 p-4 text-left transition-all duration-150 outline-none focus-visible:ring-4 focus-visible:ring-ink/15 active:scale-[0.99]"
-                            :class="plan === p ? 'border-ink bg-ink-soft/70 shadow-[0_8px_20px_-10px_rgb(11_44_110/0.45)]' : 'border-line bg-white hover:-translate-y-px hover:border-ink/30 hover:shadow-sm'"
+                            :class="plan === p ? 'border-ink bg-ink-soft/70 shadow-[0_8px_20px_-10px_rgb(11_44_110/0.45)]' : 'border-line bg-surface hover:-translate-y-px hover:border-ink/30 hover:shadow-sm'"
                             @click="plan = p">
                             <span class="absolute right-3 top-3 grid size-5 place-items-center rounded-full border-2 transition"
-                                :class="plan === p ? 'border-ink bg-ink text-white' : 'border-line'">
+                                :class="plan === p ? 'border-ink bg-ink text-on-ink' : 'border-line'">
                                 <svg v-if="plan === p" viewBox="0 0 20 20" class="size-3" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 10.5l3.2 3L15 7" /></svg>
                             </span>
                             <p class="text-sm font-semibold text-muted">{{ data!.quotes![p].plan_label }}</p>
@@ -177,7 +177,11 @@ onMounted(() => loadMe());
                             </p>
                         </button>
                     </div>
-                    <p v-if="quote?.offer" class="text-xs text-muted">Oferta válida hasta el {{ fmtDate(quote.offer.ends_on) }}.</p>
+                    <div v-if="quote?.offer" class="rounded-xl border border-accent/30 bg-accent/5 p-3 text-sm">
+                        <p class="font-semibold text-accent">Oferta: {{ quote.offer.name }}</p>
+                        <p v-if="quote.offer.description" class="whitespace-pre-line">{{ quote.offer.description }}</p>
+                        <p class="text-muted">{{ quote.offer.summary }}</p>
+                    </div>
                 </div>
 
                 <div class="card space-y-4">

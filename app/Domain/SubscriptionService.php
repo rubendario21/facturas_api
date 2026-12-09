@@ -118,6 +118,7 @@ final class SubscriptionService
         if ($name === '' || mb_strlen($name) > 120) {
             throw new ApiException(422, 'Ponle un nombre a la oferta (máximo 120 caracteres).');
         }
+        $description = Validate::text($d['description'] ?? '', 'La descripción', 300);
         $type = $d['discount_type'] ?? 'percent';
         if (!in_array($type, ['percent', 'fixed'], true)) {
             throw new ApiException(422, 'El descuento debe ser en porcentaje o un valor fijo.');
@@ -141,14 +142,14 @@ final class SubscriptionService
             throw new ApiException(422, 'La oferta no puede terminar antes de empezar.');
         }
         $active = array_key_exists('active', $d) ? ($d['active'] ? 1 : 0) : 1;
-        $params = [$name, $type, $value, $appliesTo, $plan, $starts, $ends, $active];
+        $params = [$name, $description, $type, $value, $appliesTo, $plan, $starts, $ends, $active];
         if ($id === null) {
-            Database::exec('INSERT INTO subscription_offers (name, discount_type, discount_value, applies_to, plan,
-                starts_on, ends_on, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', $params);
+            Database::exec('INSERT INTO subscription_offers (name, description, discount_type, discount_value, applies_to, plan,
+                starts_on, ends_on, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', $params);
             $id = (int) Database::pdo()->lastInsertId();
         } else {
             self::findOffer($id);
-            Database::exec('UPDATE subscription_offers SET name = ?, discount_type = ?, discount_value = ?, applies_to = ?,
+            Database::exec('UPDATE subscription_offers SET name = ?, description = ?, discount_type = ?, discount_value = ?, applies_to = ?,
                 plan = ?, starts_on = ?, ends_on = ?, active = ? WHERE id = ?', [...$params, $id]);
         }
         return self::offerOut(self::findOffer($id), self::today());
@@ -217,7 +218,7 @@ final class SubscriptionService
     }
 
     /** Valor del próximo pago de un negocio en un plan, con la mejor oferta vigente. */
-    public static function quote(int $businessId, string $plan, ?array $state = null): array
+    public static function quote(int $businessId, string $plan, ?array $state = null, ?string $on = null): array
     {
         if (!isset(self::PLANS[$plan])) {
             throw new ApiException(422, 'Elige el plan: mensual o anual.');
@@ -228,7 +229,7 @@ final class SubscriptionService
         $offer = null;
         $discount = 0.0;
         if ($base > 0) {
-            $today = self::today();
+            $today = $on ?? self::today();
             foreach (Database::all(
                 'SELECT * FROM subscription_offers WHERE active = 1 AND starts_on <= ? AND ends_on >= ?
                  AND plan IN (\'both\', ?) AND applies_to IN (\'all\', ?)',
@@ -245,6 +246,9 @@ final class SubscriptionService
         // Descuento especial del negocio: se suma al de la oferta y se aplica
         // sobre lo que queda después de ella.
         $special = $state['special_discount'] ?? null;
+        if ($on !== null && ($special['until'] ?? $on) < $on) {
+            $special = null; // para esa fecha ya habrá vencido
+        }
         $specialAmount = 0.0;
         if ($special && $base > 0) {
             $rest = $base - $discount;
@@ -260,9 +264,50 @@ final class SubscriptionService
             'special_amount' => $specialAmount,
             'discount_amount' => round($discount + $specialAmount, 2),
             'amount_due' => round($base - $discount - $specialAmount, 2),
-            'offer' => $offer ? ['id' => (int) $offer['id'], 'name' => $offer['name'], 'ends_on' => $offer['ends_on']] : null,
+            'offer' => $offer ? self::offerForClient($offer) : null,
             'special' => $special && $specialAmount > 0 ? $special : null,
         ];
+    }
+
+    /** La oferta como se le explica al cliente. */
+    private static function offerForClient(array $o): array
+    {
+        $discount = $o['discount_type'] === 'percent'
+            ? rtrim(rtrim(number_format((float) $o['discount_value'], 2, ',', '.'), '0'), ',') . ' %'
+            : self::fmt((float) $o['discount_value']);
+        $when = $o['applies_to'] === 'new' ? 'en tu primer pago' : 'en el pago de tu suscripción';
+        $plan = ['both' => 'plan mensual o anual', 'monthly' => 'plan mensual', 'annual' => 'plan anual'][$o['plan']];
+        return [
+            'id' => (int) $o['id'],
+            'name' => $o['name'],
+            'description' => $o['description'] ?? '',
+            'summary' => "$discount de descuento $when, $plan. Válida hasta el "
+                . (new DateTimeImmutable($o['ends_on']))->format('d/m/Y') . '.',
+            'ends_on' => $o['ends_on'],
+        ];
+    }
+
+    /**
+     * Ofertas vigentes para quien va a crear su cuenta (público), cada una con
+     * los planes en los que se aplica y su precio.
+     */
+    public static function newClientOffers(): array
+    {
+        $offers = [];
+        foreach (array_keys(self::PLANS) as $plan) {
+            $quote = self::quote(0, $plan, ['is_new' => true]);
+            if ($quote['offer'] === null) {
+                continue;
+            }
+            $offers[$quote['offer']['id']] ??= $quote['offer'] + ['plans' => []];
+            $offers[$quote['offer']['id']]['plans'][] = [
+                'plan' => $plan,
+                'plan_label' => $quote['plan_label'],
+                'base_amount' => $quote['base_amount'],
+                'amount_due' => $quote['amount_due'],
+            ];
+        }
+        return array_values($offers);
     }
 
     /** Lo que ve el administrador del negocio en "Mi suscripción". */
@@ -587,6 +632,139 @@ final class SubscriptionService
         ));
     }
 
+    /**
+     * Historial de pagos para la plataforma, por páginas y con totales.
+     * Filtros opcionales: business_id, status, from y to (fecha de envío).
+     */
+    public static function paymentHistory(array $filters, int $page = 1, int $perPage = 50): array
+    {
+        $where = ['1 = 1'];
+        $params = [];
+        if (!empty($filters['business_id'])) {
+            $where[] = 'p.business_id = ?';
+            $params[] = (int) $filters['business_id'];
+        }
+        if (!empty($filters['status'])) {
+            $where[] = 'p.status = ?';
+            $params[] = $filters['status'];
+        }
+        if (!empty($filters['from'])) {
+            $where[] = 'p.submitted_at >= ?';
+            $params[] = self::date($filters['from'], 'La fecha inicial');
+        }
+        if (!empty($filters['to'])) {
+            $where[] = 'p.submitted_at < ? + INTERVAL 1 DAY';
+            $params[] = self::date($filters['to'], 'La fecha final');
+        }
+        $sql = ' FROM subscription_payments p JOIN businesses b ON b.id = p.business_id
+             LEFT JOIN users u ON u.id = p.submitted_by WHERE ' . implode(' AND ', $where);
+        $summary = ['approved' => 0, 'pending' => 0, 'rejected' => 0, 'approved_amount' => 0.0];
+        foreach (Database::all("SELECT p.status, COUNT(*) AS n, SUM(p.amount_due) AS amount$sql GROUP BY p.status", $params) as $row) {
+            $summary[$row['status']] = (int) $row['n'];
+            if ($row['status'] === 'approved') {
+                $summary['approved_amount'] = (float) $row['amount'];
+            }
+        }
+        $page = max(1, min($page, 100000));
+        return [
+            'payments' => array_map([self::class, 'paymentOut'], Database::all(
+                "SELECT p.*, b.name AS business_name, u.name AS submitted_by_name$sql
+                 ORDER BY p.submitted_at DESC, p.id DESC LIMIT $perPage OFFSET " . ($page - 1) * $perPage, $params)),
+            'summary' => $summary,
+            'total' => $summary['approved'] + $summary['pending'] + $summary['rejected'],
+            'page' => $page,
+            'per_page' => $perPage,
+        ];
+    }
+
+    /**
+     * Informe de ingresos: lo recibido en los últimos 12 meses (según la fecha en
+     * que se envió cada pago aprobado) y lo que debería entrar.
+     *
+     * Este mes = recibido + en revisión + renovaciones que vencen este mes y no
+     * se han pagado. El próximo mes supone que todos renuevan su plan actual.
+     */
+    public static function income(): array
+    {
+        $today = self::today();
+        $first = new DateTimeImmutable(substr($today, 0, 7) . '-01');
+        $month = $first->format('Y-m');
+        $nextFirst = $first->modify('+1 month');
+        $nextMonth = $nextFirst->format('Y-m');
+
+        $months = [];
+        for ($i = 11; $i >= 0; $i--) {
+            $key = $first->modify("-$i months")->format('Y-m');
+            $months[$key] = ['month' => $key, 'received' => 0.0, 'count' => 0];
+        }
+        foreach (Database::all(
+            'SELECT DATE_FORMAT(submitted_at, \'%Y-%m\') AS month, COUNT(*) AS n, SUM(amount_due) AS amount
+             FROM subscription_payments WHERE status = \'approved\' AND submitted_at >= ? GROUP BY 1',
+            [array_key_first($months) . '-01'],
+        ) as $row) {
+            if (isset($months[$row['month']])) {
+                $months[$row['month']]['received'] = (float) $row['amount'];
+                $months[$row['month']]['count'] = (int) $row['n'];
+            }
+        }
+
+        $review = ['amount' => 0.0, 'count' => 0];
+        $pending = []; // negocio => plan del pago en revisión
+        foreach (Database::all('SELECT business_id, plan, amount_due, submitted_at FROM subscription_payments
+             WHERE status = \'pending\'') as $p) {
+            $pending[(int) $p['business_id']] = $p['plan'];
+            if (substr($p['submitted_at'], 0, 7) === $month) {
+                $review['amount'] += (float) $p['amount_due'];
+                $review['count']++;
+            }
+        }
+
+        $settings = self::settings();
+        $due = [];
+        $next = ['month' => $nextMonth, 'expected' => 0.0, 'count' => 0];
+        foreach (Database::all('SELECT id, name FROM businesses WHERE active = 1 ORDER BY name') as $b) {
+            $id = (int) $b['id'];
+            $state = self::state($id, $settings);
+            $paying = $pending[$id] ?? null;
+            if ($state['exempt'] || ($state['ends_on'] === null && $paying === null)) {
+                continue;
+            }
+            $plan = $paying ?? $state['plan'] ?? 'monthly';
+            $endsIn = $state['ends_on'] === null ? null : substr($state['ends_on'], 0, 7);
+            if ($paying === null && $endsIn === $month) {
+                $quote = self::quote($id, $plan, $state, max($today, $state['ends_on']));
+                $due[] = ['business_id' => $id, 'business_name' => $b['name'], 'plan_label' => $quote['plan_label'],
+                    'due_on' => $state['ends_on'], 'amount' => $quote['amount_due'], 'status' => $state['status']];
+            }
+            // El próximo mes paga quien vence entonces, y otra vez quien tiene plan
+            // mensual y paga este mes.
+            $renews = $paying === null
+                ? $endsIn === $nextMonth || ($endsIn === $month && $plan === 'monthly')
+                : $plan === 'monthly' && ($endsIn === null || $endsIn <= $month);
+            if ($renews) {
+                $on = $endsIn === $nextMonth ? $state['ends_on'] : $nextFirst->format('Y-m-d');
+                $next['expected'] += self::quote($id, $plan, ['is_new' => false] + $state, $on)['amount_due'];
+                $next['count']++;
+            }
+        }
+        usort($due, fn($a, $b) => $a['due_on'] <=> $b['due_on']);
+        $collect = (float) array_sum(array_column($due, 'amount'));
+        return [
+            'current' => [
+                'month' => $month,
+                'expected' => round($months[$month]['received'] + $review['amount'] + $collect, 2),
+                'received' => $months[$month]['received'],
+                'received_count' => $months[$month]['count'],
+                'in_review' => $review['amount'],
+                'in_review_count' => $review['count'],
+                'to_collect' => $collect,
+                'due' => $due,
+            ],
+            'next' => $next,
+            'months' => array_values($months),
+        ];
+    }
+
     public static function findPayment(int $id): array
     {
         $p = Database::one('SELECT p.*, b.name AS business_name, u.name AS submitted_by_name
@@ -643,6 +821,7 @@ final class SubscriptionService
         return [
             'id' => (int) $o['id'],
             'name' => $o['name'],
+            'description' => $o['description'] ?? '',
             'discount_type' => $o['discount_type'],
             'discount_value' => (float) $o['discount_value'],
             'applies_to' => $o['applies_to'],

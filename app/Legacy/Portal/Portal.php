@@ -192,6 +192,11 @@ final class Portal
      */
     private function subscriptionPage(): void
     {
+        // El superadministrador no paga: gestiona las de todos en Plataforma.
+        if ($this->account['is_superadmin']) {
+            header('Location: ' . View::$root . '/app/plataforma/suscripciones');
+            exit;
+        }
         if ($this->user === null) {
             $this->redirect('/negocios');
         }
@@ -406,6 +411,7 @@ final class Portal
             $this->redirect('/');
         }
         echo View::render('register', ['error' => $error, 'values' => $values,
+            'offers' => SubscriptionService::newClientOffers(),
             'csrf' => $_SESSION['csrf'], 'title' => 'Crear cuenta'], 'bare');
     }
 

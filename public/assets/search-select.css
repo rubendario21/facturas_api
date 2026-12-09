@@ -1,0 +1,65 @@
+/* Listas desplegables con buscador (search-select.js). Usa los colores de /app
+   (--color-*) o, si no están, los del portal. */
+.ss-button, .ss-panel {
+  --ss-surface: var(--color-surface, var(--surface));
+  --ss-paper: var(--color-paper, var(--paper));
+  --ss-text: var(--color-body, var(--text));
+  --ss-muted: var(--color-muted, var(--muted));
+  --ss-line: var(--color-line, var(--field));
+  --ss-ink: var(--color-ink, var(--ink));
+}
+.ss-native {
+  position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important;
+  margin: 0 !important; padding: 0 !important; border: 0 !important; opacity: 0; pointer-events: none;
+}
+.ss-button {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 40px; padding: 0 12px 0 14px;
+  border: 1px solid var(--ss-line); border-radius: 12px; background: var(--ss-surface); color: var(--ss-text);
+  font-family: inherit; font-size: 0.9rem; font-weight: 500; line-height: 1.3; text-align: left;
+  cursor: pointer; box-shadow: 0 1px 2px rgb(11 44 110 / 0.05); transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.ss-button__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-button::after {
+  content: ""; flex: none; width: 8px; height: 8px; margin: -4px 3px 0; border: solid var(--ss-muted);
+  border-width: 0 2px 2px 0; border-radius: 1px; transform: rotate(45deg); transition: transform 160ms ease, margin 160ms ease;
+}
+.ss-button:hover { border-color: color-mix(in srgb, var(--ss-ink) 40%, var(--ss-line)); }
+.ss-button:focus-visible, .ss-button[aria-expanded="true"] {
+  outline: none; border-color: var(--ss-ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ss-ink) 16%, transparent);
+}
+.ss-button[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 4px; }
+.ss-button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.ss-panel {
+  position: fixed; inset: auto; margin: 0; padding: 8px; overflow: hidden; flex-direction: column; gap: 6px;
+  border: 1px solid var(--ss-line); border-radius: 14px; background: var(--ss-surface); color: var(--ss-text);
+  font-size: 0.9rem; outline: none; box-shadow: 0 18px 40px -12px rgb(10 14 45 / 0.4), 0 2px 8px rgb(10 14 45 / 0.08);
+}
+.ss-panel:popover-open { display: flex; }
+.ss-panel .ss-search {
+  flex: none; width: 100%; height: 38px; padding: 0 12px 0 36px; border: 1px solid transparent; border-radius: 9px;
+  background: var(--ss-paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%237C829A' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='9' r='5'/%3E%3Cpath d='M13 13l4 4'/%3E%3C/svg%3E") 10px center / 18px no-repeat;
+  color: inherit; font: inherit; outline: none; box-shadow: none;
+}
+.ss-panel .ss-search:focus { border-color: var(--ss-ink); }
+.ss-panel .ss-search::placeholder { color: var(--ss-muted); }
+.ss-list {
+  flex: 1; min-height: 0; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain;
+  list-style: none; scrollbar-width: thin;
+}
+.ss-option {
+  display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 10px; border-radius: 9px;
+  font-weight: 500; overflow-wrap: anywhere; cursor: pointer;
+}
+.ss-option.is-active { background: color-mix(in srgb, var(--ss-ink) 10%, transparent); }
+.ss-option[aria-selected="true"] { color: var(--ss-ink); font-weight: 600; }
+.ss-option[aria-selected="true"]::after { content: "✓"; margin-left: auto; }
+.ss-option[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.ss-empty { margin: 0; padding: 10px; color: var(--ss-muted); text-align: center; }
+.ss-empty:empty { display: none; }
+
+/* En el celular, 16px evita que el teléfono amplíe la página al buscar. */
+@media (pointer: coarse) {
+  .ss-panel .ss-search { font-size: 16px; }
+  .ss-option { min-height: 44px; }
+}

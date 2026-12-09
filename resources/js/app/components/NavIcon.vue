@@ -14,6 +14,7 @@ const paths: Record<string, string> = {
     suscripcion: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
     suscripciones: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
     planes: '<path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+    tema: '<path d="M12 3a9 9 0 1 0 9 9A7 7 0 0 1 12 3z"/>',
     salir: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
     abajo: '<path d="M6 9l6 6 6-6"/>',
     menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',

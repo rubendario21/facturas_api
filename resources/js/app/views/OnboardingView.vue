@@ -94,7 +94,7 @@ const fields: { key: keyof typeof form; label: string; type?: string; required?:
         </div>
         <form class="card grid gap-4 sm:grid-cols-2" @submit.prevent="save">
             <div class="flex items-center gap-4 sm:col-span-2">
-                <div class="grid size-24 shrink-0 place-items-center rounded-xl border border-line bg-white p-2">
+                <div class="grid size-24 shrink-0 place-items-center rounded-xl border border-line p-2" :class="logoSrc ? 'bg-white' : 'bg-paper'">
                     <img v-if="logoSrc" :src="logoSrc" alt="Logo del negocio" class="max-h-full max-w-full object-contain" />
                     <span v-else class="text-xs text-muted">Sin logo</span>
                 </div>

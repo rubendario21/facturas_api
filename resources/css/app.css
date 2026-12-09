@@ -3,12 +3,21 @@
 @source '../js/app/**/*.{vue,ts}';
 
 /* Colores de Vendora (los mismos del portal). */
-@theme {
+@theme static {
     --color-ink: #0B2C6E;
     --color-ink-soft: #E2E9F8;
     --color-accent: #F25C05;
     --color-accent-2: #FEB501;
     --color-paper: #F3F4F8;
+    --color-surface: #FFFFFF;
+    --color-body: #171A2B;
+    --color-on-ink: #FFFFFF;
+    --color-ink-top: #16408F;
+    --color-on-accent: #FFFFFF;
+    --color-brand: #0B2C6E;
+    --color-sidebar: #0A1F4E;
+    --color-chart-1: #3F64C8;
+    --color-chart-2: #E8730C;
     --color-line: #E3E5EE;
     --color-muted: #5A6078;
     --color-paid: #1B8152;
@@ -17,8 +26,69 @@
     --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
 }
 
+/* Tema oscuro: los mismos colores del portal. Se usa el elegido ahí o en el
+   menú (data-theme) y, si no hay, el del sistema. */
+@custom-variant dark {
+    :root[data-theme='dark'] & {
+        @slot;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) & {
+            @slot;
+        }
+    }
+}
+
+:root { color-scheme: light; }
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+        --color-ink: #A9C0F7;
+        --color-ink-soft: #17336F;
+        --color-on-ink: #02225B;
+        --color-ink-top: #BFD0FA;
+        --color-accent: #FF8A3D;
+        --color-on-accent: #2B1200;
+        --color-paper: #11131B;
+        --color-surface: #191C27;
+        --color-body: #E8EAF2;
+        --color-line: #2A2E3D;
+        --color-muted: #9CA2B8;
+        --color-paid: #4CC38A;
+        --color-pending: #E0A84A;
+        --color-overdue: #F07A64;
+        --color-brand: #091634;
+        --color-sidebar: #091634;
+        --color-chart-1: #5B82E6;
+        --color-chart-2: #D9711F;
+        color-scheme: dark;
+    }
+}
+
+:root[data-theme='dark'] {
+    --color-ink: #A9C0F7;
+    --color-ink-soft: #17336F;
+    --color-on-ink: #02225B;
+    --color-ink-top: #BFD0FA;
+    --color-accent: #FF8A3D;
+    --color-on-accent: #2B1200;
+    --color-paper: #11131B;
+    --color-surface: #191C27;
+    --color-body: #E8EAF2;
+    --color-line: #2A2E3D;
+    --color-muted: #9CA2B8;
+    --color-paid: #4CC38A;
+    --color-pending: #E0A84A;
+    --color-overdue: #F07A64;
+    --color-brand: #091634;
+    --color-sidebar: #091634;
+    --color-chart-1: #5B82E6;
+    --color-chart-2: #D9711F;
+    color-scheme: dark;
+}
+
 @utility card {
-    @apply rounded-2xl border border-line/80 bg-white p-5 shadow-[0_1px_2px_rgb(11_44_110/0.04),0_4px_16px_-6px_rgb(11_44_110/0.08)];
+    @apply rounded-2xl border border-line/80 bg-surface p-5 shadow-[0_1px_2px_rgb(11_44_110/0.04),0_4px_16px_-6px_rgb(11_44_110/0.08)];
 }
 
 /* Botones: altura fija, esquinas suaves, sombra ligera, foco visible y un
@@ -32,24 +102,24 @@
 }
 
 @utility btn-primary {
-    @apply btn bg-gradient-to-b from-[#16408f] to-ink text-white shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_6px_16px_-6px_rgb(11_44_110/0.55)] hover:-translate-y-px hover:shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_10px_22px_-8px_rgb(11_44_110/0.6)] hover:brightness-110;
+    @apply btn bg-gradient-to-b from-ink-top to-ink text-on-ink shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_6px_16px_-6px_rgb(11_44_110/0.55)] hover:-translate-y-px hover:shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_10px_22px_-8px_rgb(11_44_110/0.6)] hover:brightness-110;
 }
 
 @utility btn-accent {
-    @apply btn bg-gradient-to-b from-[#ff7a26] to-accent text-white shadow-[0_1px_0_rgb(255_255_255/0.2)_inset,0_6px_16px_-6px_rgb(242_92_5/0.6)] hover:-translate-y-px hover:shadow-[0_1px_0_rgb(255_255_255/0.2)_inset,0_10px_22px_-8px_rgb(242_92_5/0.65)] hover:brightness-105 focus-visible:ring-accent/25;
+    @apply btn bg-gradient-to-b from-[#ff7a26] to-accent text-on-accent shadow-[0_1px_0_rgb(255_255_255/0.2)_inset,0_6px_16px_-6px_rgb(242_92_5/0.6)] hover:-translate-y-px hover:shadow-[0_1px_0_rgb(255_255_255/0.2)_inset,0_10px_22px_-8px_rgb(242_92_5/0.65)] hover:brightness-105 focus-visible:ring-accent/25;
 }
 
 @utility btn-ghost {
-    @apply btn border border-line bg-white text-ink shadow-[0_1px_2px_rgb(11_44_110/0.06)] hover:border-ink/25 hover:bg-ink-soft/60;
+    @apply btn border border-line bg-surface text-ink shadow-[0_1px_2px_rgb(11_44_110/0.06)] hover:border-ink/25 hover:bg-ink-soft/60;
 }
 
 @utility btn-danger {
-    @apply btn border border-overdue/25 bg-white text-overdue shadow-[0_1px_2px_rgb(11_44_110/0.06)] hover:border-overdue/50 hover:bg-overdue/[0.06] focus-visible:ring-overdue/20;
+    @apply btn border border-overdue/25 bg-surface text-overdue shadow-[0_1px_2px_rgb(11_44_110/0.06)] hover:border-overdue/50 hover:bg-overdue/[0.06] focus-visible:ring-overdue/20;
 }
 
 /* Campos de texto y selects con la misma altura que los botones. */
 @utility field {
-    @apply block h-10 w-full rounded-xl border border-line bg-white px-3.5 text-sm text-ink shadow-[0_1px_2px_rgb(11_44_110/0.05)] outline-none transition duration-150 placeholder:text-muted/60 hover:border-ink/25 focus:border-ink/60 focus:ring-4 focus:ring-ink/10 disabled:cursor-not-allowed disabled:bg-paper disabled:text-muted;
+    @apply block h-10 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink shadow-[0_1px_2px_rgb(11_44_110/0.05)] outline-none transition duration-150 placeholder:text-muted/60 hover:border-ink/25 focus:border-ink/60 focus:ring-4 focus:ring-ink/10 disabled:cursor-not-allowed disabled:bg-paper disabled:text-muted;
 }
 
 /* Áreas de texto: crecen en alto. */
@@ -65,9 +135,6 @@ select.field {
     background-size: 1.1rem;
 }
 
-select.field option {
-    @apply font-normal;
-}
 
 /* Archivos: el botón del selector con el mismo estilo que los botones. */
 input[type='file'].field {
@@ -84,7 +151,7 @@ input[type='file'].field {
 }
 
 @utility segment-active {
-    @apply bg-white text-ink shadow-[0_1px_3px_rgb(11_44_110/0.12)];
+    @apply bg-surface text-ink shadow-[0_1px_3px_rgb(11_44_110/0.12)];
 }
 
 @utility label {
@@ -101,7 +168,7 @@ input[type='file'].field {
 .vd-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .vd-sidebar {
     position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 28px;
-    padding: 20px 12px 14px; background: #0A1F4E; color: #FFFFFF;
+    padding: 20px 12px 14px; background: var(--color-sidebar); color: #FFFFFF;
 }
 .vd-sidebar :focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
 .vd-sidebar__logo { display: block; width: 168px; max-width: 80%; height: auto; margin: 2px 8px -10px; }
@@ -143,7 +210,7 @@ input[type='file'].field {
     .vd-shell { display: block; }
     .vd-topbar {
         position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 6px;
-        min-height: 56px; padding: 6px 16px 6px 6px; background: #0A1F4E; color: #FFFFFF;
+        min-height: 56px; padding: 6px 16px 6px 6px; background: var(--color-sidebar); color: #FFFFFF;
     }
     .vd-topbar__menu { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; cursor: pointer; }
     .vd-topbar__menu .vd-icon { width: 24px; height: 24px; }

@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { session, logout } from './session';
+import { nextTheme, theme, themeNames } from './theme';
 import NavIcon from './components/NavIcon.vue';
 
 const route = useRoute();
@@ -52,13 +53,16 @@ const menu = computed<Entry[]>(() => {
         group('Plataforma', 'negocios', [
             { label: 'Negocios', icon: 'negocios', href: admin('/negocios') },
             { label: 'Suscripciones', icon: 'suscripciones', to: '/plataforma/suscripciones' },
+            { label: 'Informe de ingresos', icon: 'resumen', to: '/plataforma/ingresos' },
+            { label: 'Historial de pagos', icon: 'suscripciones', to: '/plataforma/pagos' },
             { label: 'Planes y ofertas', icon: 'planes', to: '/plataforma/planes' },
         ]);
     }
     if (m.user.permissions.includes('emisor') && m.subscription.onboarding_pending && m.subscription.can_configure) {
         entries.push({ label: 'Configurar negocio', icon: 'emisor', to: '/configurar' });
     }
-    if (!m.subscription.exempt) {
+    // El superadministrador no paga: la gestiona en Plataforma.
+    if (!m.user.is_superadmin && !m.subscription.exempt) {
         entries.push({ label: 'Mi suscripción', icon: 'suscripcion', to: '/suscripcion' });
     }
     return entries;
@@ -144,6 +148,7 @@ function exit() {
                     <span class="vd-avatar">{{ initials }}</span>
                     <span class="vd-me__text"><strong>{{ me!.user.name }}</strong><span>Mi cuenta</span></span>
                 </a>
+                <button type="button" class="vd-ghost" title="Cambiar tema" @click="nextTheme"><NavIcon name="tema" /><span>{{ themeNames[theme] }}</span></button>
                 <button type="button" class="vd-ghost" @click="exit"><NavIcon name="salir" /><span>Salir</span></button>
             </div>
         </aside>

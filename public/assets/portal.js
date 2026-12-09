@@ -115,6 +115,9 @@ document.querySelectorAll('[data-switcher]').forEach((box) => {
   });
 });
 
+// Listas desplegables con buscador (search-select.js).
+document.querySelectorAll('select').forEach((sel) => window.SearchSelect?.enhance(sel));
+
 // Formulario de usuario: resumen de los permisos del rol elegido.
 document.querySelectorAll("[data-role-select]").forEach((sel) => {
   const out = sel.form.querySelector("[data-role-summary]");

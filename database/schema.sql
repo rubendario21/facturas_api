@@ -233,6 +233,8 @@ INSERT IGNORE INTO subscription_settings (id) VALUES (1);
 CREATE TABLE IF NOT EXISTS subscription_offers (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name            VARCHAR(120) NOT NULL,
+  -- Texto opcional para explicarle la oferta al cliente.
+  description     VARCHAR(300) NOT NULL DEFAULT '',
   discount_type   ENUM('percent','fixed') NOT NULL DEFAULT 'percent',
   discount_value  DECIMAL(12,2) NOT NULL,
   applies_to      ENUM('all','new','existing') NOT NULL DEFAULT 'all',
@@ -301,4 +303,4 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   id          VARCHAR(80) PRIMARY KEY,
   applied_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-INSERT IGNORE INTO schema_migrations (id) VALUES ('002_multi_negocio'), ('003_anulaciones'), ('004_permiso_anular'), ('005_permiso_informes'), ('006_roles'), ('007_inventario'), ('008_suscripciones'), ('009_descuento_especial');
+INSERT IGNORE INTO schema_migrations (id) VALUES ('002_multi_negocio'), ('003_anulaciones'), ('004_permiso_anular'), ('005_permiso_informes'), ('006_roles'), ('007_inventario'), ('008_suscripciones'), ('009_descuento_especial'), ('010_descripcion_oferta');

@@ -16,7 +16,7 @@ const showQr = ref(false);
 
 type OfferForm = Omit<Offer, 'id' | 'current'> & { id: number | null };
 const blank = (): OfferForm => ({
-    id: null, name: '', discount_type: 'percent', discount_value: 10, applies_to: 'all', plan: 'both',
+    id: null, name: '', description: '', discount_type: 'percent', discount_value: 10, applies_to: 'all', plan: 'both',
     starts_on: today(), ends_on: today(), active: true,
 });
 const offer = reactive<OfferForm>(blank());
@@ -130,15 +130,19 @@ const discountText = (o: Offer) => (o.discount_type === 'percent' ? `${o.discoun
             <h2 class="font-semibold text-ink">Ofertas por temporada</h2>
             <p class="text-sm text-muted">Se aplican en el próximo pago de cada negocio mientras estén vigentes. Si hay varias, se usa la de mayor descuento.</p>
             <form class="grid gap-3 rounded-lg bg-paper p-4 sm:grid-cols-2 md:grid-cols-4" @submit.prevent="saveOffer">
-                <div class="sm:col-span-2"><label class="label">Nombre</label><input v-model="offer.name" class="field" placeholder="Ej.: Temporada navideña" required /></div>
+                <div class="sm:col-span-2"><label class="label">Nombre</label><input v-model="offer.name" class="field" placeholder="Ej.: Temporada navideña" maxlength="120" required /></div>
+                <div class="sm:col-span-2 md:col-span-4"><label class="label" for="offer-description">Descripción para el cliente (opcional)</label>
+                    <textarea id="offer-description" v-model="offer.description" class="field" rows="2" maxlength="300"
+                        placeholder="Ej.: Bienvenido a Vendora. Empieza a facturar con tu logo pagando menos en tu primer mes."></textarea>
+                    <p class="mt-1 text-xs text-muted">Se muestra al crear la cuenta y al pagar. El descuento, el plan y la fecha de fin se explican solos.</p></div>
                 <div><label class="label">Tipo</label>
-                    <select v-model="offer.discount_type" class="field"><option value="percent">Porcentaje</option><option value="fixed">Valor fijo</option></select></div>
+                    <select v-model="offer.discount_type" v-search class="field"><option value="percent">Porcentaje</option><option value="fixed">Valor fijo</option></select></div>
                 <div><label class="label">{{ offer.discount_type === 'percent' ? 'Descuento (%)' : 'Descuento ($)' }}</label>
                     <input v-model="offer.discount_value" type="number" min="0" step="any" class="field" required /></div>
                 <div><label class="label">Para</label>
-                    <select v-model="offer.applies_to" class="field"><option value="all">Todos</option><option value="new">Clientes nuevos</option><option value="existing">Clientes actuales</option></select></div>
+                    <select v-model="offer.applies_to" v-search class="field"><option value="all">Todos</option><option value="new">Clientes nuevos</option><option value="existing">Clientes actuales</option></select></div>
                 <div><label class="label">Plan</label>
-                    <select v-model="offer.plan" class="field"><option value="both">Mensual y anual</option><option value="monthly">Mensual</option><option value="annual">Anual</option></select></div>
+                    <select v-model="offer.plan" v-search class="field"><option value="both">Mensual y anual</option><option value="monthly">Mensual</option><option value="annual">Anual</option></select></div>
                 <div><label class="label">Desde</label><input v-model="offer.starts_on" type="date" class="field" required /></div>
                 <div><label class="label">Hasta</label><input v-model="offer.ends_on" type="date" class="field" required /></div>
                 <label class="flex items-center gap-2 text-sm"><input v-model="offer.active" type="checkbox" /> Activa</label>
@@ -158,7 +162,8 @@ const discountText = (o: Offer) => (o.discount_type === 'percent' ? `${o.discoun
                     <div class="flex flex-wrap items-center gap-2">
                         <span class="font-semibold text-ink">{{ o.name }}</span>
                         <span v-if="o.current" class="badge bg-paid/10 text-paid">Vigente</span>
-                        <span v-else-if="!o.active" class="badge bg-slate-200 text-slate-600">Pausada</span>
+                        <span v-else-if="!o.active" class="badge bg-line text-muted">Pausada</span>
+                        <p v-if="o.description" class="w-full text-xs text-muted">{{ o.description }}</p>
                     </div>
                     <dl class="grid grid-cols-2 gap-2 xl:contents">
                         <div><dt class="text-xs text-muted xl:hidden">Descuento</dt><dd class="font-medium">{{ discountText(o) }}</dd></div>
@@ -182,6 +187,6 @@ const discountText = (o: Offer) => (o.discount_type === 'percent' ? `${o.discoun
 <style scoped>
 /* Columnas de la lista de ofertas en pantallas anchas. */
 @media (min-width: 1280px) {
-    .offer-row { grid-template-columns: minmax(0, 1.5fr) 7rem 8rem 8rem 11rem auto; column-gap: 1rem; }
+    .offer-row { grid-template-columns: minmax(0, 1.5fr) 7rem 8rem 8rem minmax(0, 1fr) 11rem; column-gap: 1rem; }
 }
 </style>

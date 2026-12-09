@@ -26,6 +26,12 @@ final class SubscriptionController extends ApiController
 {
     // ------------------------------------------------------------------ negocio
 
+    /** Ofertas para clientes nuevos; pública, se muestra en "Crear cuenta". */
+    public function newClientOffers(): JsonResponse
+    {
+        return $this->json(['offers' => SubscriptionService::newClientOffers()]);
+    }
+
     public function mine(Request $request): JsonResponse
     {
         $ctx = $this->user($request);
@@ -126,16 +132,26 @@ final class SubscriptionController extends ApiController
         return $this->json(['removed' => true]);
     }
 
-    /** GET /platform/payments?status=pending|approved|rejected&business_id= */
+    /** Lo recibido por mes y lo que debería entrar este mes y el próximo. */
+    public function income(Request $request): JsonResponse
+    {
+        $this->superadmin($request);
+        return $this->json(SubscriptionService::income());
+    }
+
+    /** GET /platform/payments?status=pending|approved|rejected&business_id=&from=&to=&page= */
     public function payments(Request $request): JsonResponse
     {
         $this->superadmin($request);
         $status = $request->query('status');
         $business = $request->query('business_id');
-        return $this->json(['payments' => SubscriptionService::payments(
-            is_numeric($business) ? (int) $business : null,
-            in_array($status, ['pending', 'approved', 'rejected'], true) ? $status : null,
-        )]);
+        $text = fn(string $key) => is_string($request->query($key)) ? $request->query($key) : '';
+        return $this->json(SubscriptionService::paymentHistory([
+            'business_id' => is_numeric($business) ? (int) $business : null,
+            'status' => in_array($status, ['pending', 'approved', 'rejected'], true) ? $status : null,
+            'from' => $text('from'),
+            'to' => $text('to'),
+        ], (int) $text('page')));
     }
 
     public function proof(Request $request, string $id): BinaryFileResponse

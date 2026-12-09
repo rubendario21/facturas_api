@@ -134,7 +134,7 @@ check('descarga el QR', $s === 200 && stripos($head, 'application/pdf') !== fals
 check('no ve las suscripciones de la plataforma (403)', $s === 403);
 
 echo "Ofertas por temporada\n";
-[$s, $r] = call('POST', '/platform/offers', ['name' => 'Bienvenida', 'discount_type' => 'percent', 'discount_value' => 20,
+[$s, $r] = call('POST', '/platform/offers', ['name' => 'Bienvenida', 'description' => 'Empieza pagando menos', 'discount_type' => 'percent', 'discount_value' => 20,
     'applies_to' => 'new', 'plan' => 'monthly', 'starts_on' => $day('-1 day'), 'ends_on' => $day('+30 days')], $root);
 check('oferta del 20 % para clientes nuevos en el plan mensual', $s === 201 && $r['offer']['current'] === true, $r);
 $welcome = $r['offer']['id'] ?? 0;
@@ -150,6 +150,17 @@ check('una oferta que termina antes de empezar se rechaza', $s === 422, $r);
 [$s, $r] = call('POST', '/platform/offers', ['name' => 'Futura', 'discount_type' => 'percent', 'discount_value' => 90,
     'applies_to' => 'all', 'plan' => 'both', 'starts_on' => $day('+10 days'), 'ends_on' => $day('+20 days')], $root);
 check('una oferta futura se guarda sin estar vigente', $s === 201 && $r['offer']['current'] === false, $r);
+[$s, $r] = call('POST', '/platform/offers', ['name' => 'Larga', 'description' => str_repeat('a', 301), 'discount_value' => 5,
+    'starts_on' => $day('today'), 'ends_on' => $day('today')], $root);
+check('una descripción de más de 300 caracteres se rechaza', $s === 422, $r);
+[$s, $r] = call('GET', '/subscription/offers');
+$o = $r['offers'][0] ?? [];
+check('sin iniciar sesión se ve solo la oferta vigente para clientes nuevos, explicada', $s === 200 && count($r['offers']) === 1
+    && $o['name'] === 'Bienvenida' && $o['description'] === 'Empieza pagando menos'
+    && str_starts_with($o['summary'], '20 % de descuento en tu primer pago, plan mensual.')
+    && count($o['plans']) === 1 && $o['plans'][0]['base_amount'] === 50000.0 && $o['plans'][0]['amount_due'] === 40000.0, $r);
+[, $html] = $web('GET', '/admin/suscripcion');
+check('portal: la oferta se explica al elegir el plan', str_contains($html, 'Empieza pagando menos'));
 [, $mine] = call('GET', '/subscription', null, $ana);
 check('el cliente nuevo ve 40.000 en el mensual (oferta de bienvenida)', $mine['quotes']['monthly']['amount_due'] === 40000.0
     && $mine['quotes']['monthly']['discount_amount'] === 10000.0
@@ -291,6 +302,66 @@ check('y se puede quitar', $s === 200 && $r['subscription']['special_discount'] 
 check('el superadministrador puede dejar un negocio exento', $r['subscription']['status'] === 'exenta', $r);
 [$s, $r] = call('DELETE', "/platform/offers/$welcome", null, $root);
 check('y eliminar una oferta', $s === 200, $r);
+
+echo "Historial de pagos\n";
+[$s, $all] = call('GET', '/platform/payments', null, $root);
+check('trae todos los pagos con sus totales', $s === 200 && $all['total'] === count($all['payments'])
+    && $all['summary']['approved'] > 0 && $all['summary']['rejected'] > 0, $all['summary'] ?? $all);
+$approved = array_filter($all['payments'], fn($p) => $p['status'] === 'approved');
+check('el total aprobado suma solo los pagos aprobados',
+    abs($all['summary']['approved_amount'] - array_sum(array_column($approved, 'amount_due'))) < 0.01, $all['summary']);
+[, $r] = call('GET', "/platform/payments?business_id=$businessId&status=approved", null, $root);
+check('filtra por negocio y estado', $r['total'] > 0
+    && array_unique(array_column($r['payments'], 'business_id')) === [$businessId]
+    && array_unique(array_column($r['payments'], 'status')) === ['approved'], $r);
+[, $r] = call('GET', '/platform/payments?business_id=999999', null, $root);
+check('un negocio sin pagos sale vacío', $r['total'] === 0 && $r['payments'] === [], $r);
+[, $r] = call('GET', '/platform/payments?from=' . $day('today') . '&to=' . $day('today'), null, $root);
+check('las fechas incluyen el día completo', $r['total'] === $all['total'], $r['total'] ?? $r);
+[, $r] = call('GET', '/platform/payments?to=' . $day('-1 day'), null, $root);
+check('y dejan fuera los pagos posteriores', $r['total'] === 0, $r['total'] ?? $r);
+[$s, $r] = call('GET', '/platform/payments?from=ayer', null, $root);
+check('una fecha no válida se rechaza (422)', $s === 422, $r);
+[, $r] = call('GET', '/platform/payments?page=2', null, $root);
+check('la página siguiente conserva los totales', $r['payments'] === [] && $r['total'] === $all['total'], $r);
+[$s, $r] = call('GET', '/platform/payments', null, $ana);
+check('un cliente no ve el historial de la plataforma (403)', $s === 403, $r);
+
+echo "Informe de ingresos\n";
+$setSub = fn(array $d) => call('PATCH', "/platform/subscriptions/$businessId", $d, $root);
+$income = fn() => call('GET', '/platform/income', null, $root)[1];
+$dueIds = fn(array $r) => array_column($r['current']['due'], 'business_id');
+$before = $income();
+check('lo recibido este mes son los pagos aprobados', count($before['months']) === 12
+    && $before['current']['received'] == $all['summary']['approved_amount']
+    && end($before['months'])['received'] == $before['current']['received'], $before);
+check('un negocio exento no se espera que pague', !in_array($businessId, $dueIds($before), true), $before['current']);
+$setSub(['exempt' => false, 'plan' => 'monthly', 'ends_on' => date('Y-m-t')]);
+[, $mine] = call('GET', '/subscription', null, $ana);
+$price = $mine['quotes']['monthly']['amount_due'];
+$r = $income();
+check('el que vence este mes suma su precio con descuento', in_array($businessId, $dueIds($r), true)
+    && abs($r['current']['to_collect'] - $before['current']['to_collect'] - $price) < 0.01
+    && abs($r['current']['expected'] - $r['current']['received'] - $r['current']['in_review'] - $r['current']['to_collect']) < 0.01, $r['current']);
+check('y con plan mensual vuelve a pagar el próximo mes', $r['next']['count'] === $before['next']['count'] + 1, $r['next']);
+$setSub(['plan' => 'annual', 'ends_on' => date('Y-m-t')]);
+$r = $income();
+check('con plan anual solo paga este mes', in_array($businessId, $dueIds($r), true)
+    && $r['next']['count'] === $before['next']['count'], $r);
+$setSub(['plan' => 'annual', 'ends_on' => (new DateTimeImmutable('first day of next month'))->format('Y-m-d')]);
+$r = $income();
+check('el que vence el próximo mes solo cuenta en el próximo', !in_array($businessId, $dueIds($r), true)
+    && $r['next']['count'] === $before['next']['count'] + 1, $r);
+$setSub(['plan' => 'monthly', 'ends_on' => date('Y-m-t')]);
+[$s, $sent] = call('POST', '/subscription/payments', ['plan' => 'monthly'], $ana, ['proof' => receipt($price)]);
+$r = $income();
+check('al enviar el pago pasa a "en revisión" sin contarse dos veces', $s === 201 && !in_array($businessId, $dueIds($r), true)
+    && $r['current']['in_review'] == $before['current']['in_review'] + $price
+    && $r['next']['count'] === $before['next']['count'] + 1, [$sent, $r]);
+call('POST', '/platform/payments/' . ($sent['payment']['id'] ?? 0) . '/reject', ['note' => 'Prueba'], $root);
+$setSub(['exempt' => true]);
+[$s] = call('GET', '/platform/income', null, $ana);
+check('un cliente no ve los ingresos (403)', $s === 403, $s);
 
 echo "Crear cuenta desde la app\n";
 $new = ['business_name' => 'Café Luna', 'name' => 'Luna', 'username' => 'luna', 'password' => 'secreto3'];

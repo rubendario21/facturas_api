@@ -6,6 +6,7 @@
     <p class="muted">Creado el <?= $e(View::date($b['created_at'])) ?></p>
   </div>
   <form class="inline" method="post" action="<?= View::url('/negocio-actual') ?>">
+    <a class="btn" href="<?= $e(View::$root . '/app/plataforma/pagos?negocio=' . (int) $b['id']) ?>">Ver pagos</a>
     <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
     <input type="hidden" name="business_id" value="<?= (int) $b['id'] ?>">
     <button class="btn btn--primary" type="submit">Entrar a gestionarlo</button>

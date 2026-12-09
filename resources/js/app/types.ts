@@ -26,6 +26,20 @@ export interface SpecialDiscount {
     label: string;
 }
 
+/** Oferta explicada al cliente: lo que escribió la plataforma y el resumen automático. */
+export interface ClientOffer {
+    id: number;
+    name: string;
+    description: string;
+    summary: string;
+    ends_on: string;
+}
+
+/** Oferta que se muestra en "Crear cuenta", con los planes en los que se aplica. */
+export interface NewClientOffer extends ClientOffer {
+    plans: { plan: Plan; plan_label: string; base_amount: number; amount_due: number }[];
+}
+
 export interface Quote {
     plan: Plan;
     plan_label: string;
@@ -34,7 +48,7 @@ export interface Quote {
     offer_discount?: number;
     special_amount?: number;
     amount_due: number;
-    offer: { id: number; name: string; ends_on: string } | null;
+    offer: ClientOffer | null;
     special?: SpecialDiscount | null;
 }
 
@@ -62,6 +76,31 @@ export interface SubscriptionPayment {
     process_note: string;
     period_start: string | null;
     period_end: string | null;
+}
+
+/** Historial de pagos de la plataforma; los totales son de todo el filtro, no de la página. */
+export interface PaymentHistory {
+    payments: SubscriptionPayment[];
+    summary: { approved: number; pending: number; rejected: number; approved_amount: number };
+    total: number;
+    page: number;
+    per_page: number;
+}
+
+/** Ingresos por suscripciones; "expected" = recibido + en revisión + por cobrar. */
+export interface IncomeReport {
+    current: {
+        month: string;
+        expected: number;
+        received: number;
+        received_count: number;
+        in_review: number;
+        in_review_count: number;
+        to_collect: number;
+        due: { business_id: number; business_name: string; plan_label: string; due_on: string; amount: number; status: SubscriptionStatus }[];
+    };
+    next: { month: string; expected: number; count: number };
+    months: { month: string; received: number; count: number }[];
 }
 
 export interface MySubscription {
@@ -107,6 +146,7 @@ export interface Settings {
 export interface Offer {
     id: number;
     name: string;
+    description: string;
     discount_type: 'percent' | 'fixed';
     discount_value: number;
     applies_to: 'all' | 'new' | 'existing';

@@ -219,6 +219,12 @@ $migrations = [
                 ADD COLUMN special_amount DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER offer_name');
         }
     },
+    // Descripción de la oferta, que el cliente ve al crear su cuenta y al pagar.
+    '010_descripcion_oferta' => function () use ($pdo, $columnExists): void {
+        if (!$columnExists('subscription_offers', 'description')) {
+            $pdo->exec("ALTER TABLE subscription_offers ADD COLUMN description VARCHAR(300) NOT NULL DEFAULT '' AFTER name");
+        }
+    },
 ];
 
 $applied = array_column(Database::all('SELECT id FROM schema_migrations'), 'id');

@@ -116,7 +116,7 @@ sudo DB_USERNAME=root DB_PASSWORD="$P" php database/migrate.php
 unset P
 ```
 
-El script aplica solo lo que falte. Las migraciones 008 (suscripciones) y 009 (descuento especial) agregan tablas y columnas sin borrar nada, y la API anterior sigue funcionando con ellas.
+El script aplica solo lo que falte. Las migraciones 008 (suscripciones), 009 (descuento especial) y 010 (descripción de la oferta) agregan tablas y columnas sin borrar nada, y la API anterior sigue funcionando con ellas.
 
 Después, cachea la configuración:
 

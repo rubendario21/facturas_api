@@ -89,7 +89,9 @@ $planLabel = ['monthly' => 'Mensual', 'annual' => 'Anual'];
                 <span class="sub-plan__was"><?= $e($money($q['base_amount'])) ?></span>
               <?php endif; ?>
               <?php if ($q['offer']): ?>
-                <span class="sub-plan__offer"><?= $e($q['offer']['name']) ?> · hasta el <?= $e(View::date($q['offer']['ends_on'])) ?></span>
+                <span class="sub-plan__offer"><?= $e($q['offer']['name']) ?></span>
+                <?php if ($q['offer']['description'] !== ''): ?><span class="sub-plan__about"><?= nl2br($e($q['offer']['description'])) ?></span><?php endif; ?>
+                <span class="sub-plan__about"><?= $e($q['offer']['summary']) ?></span>
               <?php endif; ?>
               <?php if (!empty($q['special'])): ?>
                 <span class="sub-plan__special">+ Descuento especial <?= $e($q['special']['label']) ?> (−<?= $e($money($q['special_amount'])) ?>)</span>

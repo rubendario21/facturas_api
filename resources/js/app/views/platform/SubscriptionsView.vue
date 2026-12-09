@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../../api';
-import { loadMe } from '../../session';
 import { daysText, fmtDate, fmtDateTime, fmtMoney } from '../../format';
 import type { BusinessSubscription, Overview, SubscriptionPayment, SubscriptionStatus } from '../../types';
 import StatusBadge from '../../components/StatusBadge.vue';
@@ -125,8 +124,7 @@ async function adjust(b: BusinessSubscription, changes: Record<string, unknown>)
     try {
         await api('PATCH', `/platform/subscriptions/${b.id}`, changes);
         editing.value = null;
-        // Por si cambió el negocio propio (menú "Mi suscripción").
-        await Promise.all([load(), loadMe()]);
+        await load();
     } catch (e) {
         error.value = (e as Error).message;
     }
@@ -156,7 +154,10 @@ async function adjust(b: BusinessSubscription, changes: Record<string, unknown>)
         </section>
 
         <section id="pagos" class="space-y-3">
-            <h2 class="text-lg font-semibold text-ink">Pagos por revisar</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-lg font-semibold text-ink">Pagos por revisar</h2>
+                <RouterLink to="/plataforma/pagos" class="text-sm font-semibold text-ink underline">Ver historial de pagos</RouterLink>
+            </div>
             <p v-if="!pending.length" class="card text-sm text-muted">No hay pagos pendientes.</p>
             <article v-for="p in pending" :key="p.id" class="card grid gap-4 md:grid-cols-[1fr_auto]">
                 <div class="space-y-2">
@@ -215,7 +216,7 @@ async function adjust(b: BusinessSubscription, changes: Record<string, unknown>)
                             <div class="min-w-0">
                                 <p class="font-semibold text-ink">{{ b.name }}</p>
                                 <div class="mt-1 flex flex-wrap gap-1">
-                                    <span v-if="!b.business_active" class="badge bg-slate-200 text-slate-600">Desactivado</span>
+                                    <span v-if="!b.business_active" class="badge bg-line text-muted">Desactivado</span>
                                     <span v-if="b.pending_payments" class="badge bg-accent/10 text-accent">Pago por revisar</span>
                                     <span v-if="b.special_discount" class="badge bg-paid/10 text-paid" :title="b.special_discount.note">
                                         −{{ b.special_discount.label }} especial{{ b.special_discount.until ? ' · hasta ' + fmtDate(b.special_discount.until) : '' }}
@@ -234,6 +235,7 @@ async function adjust(b: BusinessSubscription, changes: Record<string, unknown>)
                                 <dd>{{ fmtDateTime(b.last_paid_at) }}</dd></div>
                         </dl>
                         <div class="flex flex-wrap gap-2 xl:justify-end">
+                            <RouterLink :to="{ path: '/plataforma/pagos', query: { negocio: b.id } }" class="btn-ghost btn-sm flex-1 xl:flex-none">Pagos</RouterLink>
                             <button v-if="!b.exempt" class="btn-ghost btn-sm flex-1 xl:flex-none" @click="editDiscount(b)">Descuento</button>
                             <button class="btn-ghost btn-sm flex-1 xl:flex-none" @click="editing === b.id ? (editing = null) : editPlan(b)">Plan y vencimiento</button>
                             <button class="btn-ghost btn-sm flex-1 xl:flex-none" @click="adjust(b, { exempt: !b.exempt })">{{ b.exempt ? 'Quitar exención' : 'Exentar' }}</button>
@@ -243,7 +245,7 @@ async function adjust(b: BusinessSubscription, changes: Record<string, unknown>)
                     <form v-if="editing === b.id" class="grid gap-3 bg-paper/60 p-4 sm:grid-cols-[10rem_12rem_auto] sm:items-end sm:px-5"
                         @submit.prevent="adjust(b, { plan: newPlan, ends_on: newEnd })">
                         <label><span class="label">Plan</span>
-                            <select v-model="newPlan" class="field">
+                            <select v-model="newPlan" v-search class="field">
                                 <option value="monthly">Mensual</option>
                                 <option value="annual">Anual</option>
                             </select></label>

@@ -50,6 +50,7 @@ Route::get('/reports', [ReportController::class, 'list']);
 Route::get('/reports/{key}', [ReportController::class, 'show']);
 
 // Suscripción del negocio actual.
+Route::get('/subscription/offers', [SubscriptionController::class, 'newClientOffers']); // pública
 Route::get('/subscription', [SubscriptionController::class, 'mine']);
 Route::get('/subscription/qr', [SubscriptionController::class, 'qr']);
 Route::post('/subscription/payments', [SubscriptionController::class, 'pay']);
@@ -67,6 +68,7 @@ Route::prefix('platform')->group(function () {
     Route::post('offers', [SubscriptionController::class, 'createOffer']);
     Route::patch('offers/{id}', [SubscriptionController::class, 'updateOffer']);
     Route::delete('offers/{id}', [SubscriptionController::class, 'deleteOffer']);
+    Route::get('income', [SubscriptionController::class, 'income']);
     Route::get('payments', [SubscriptionController::class, 'payments']);
     Route::get('payments/{id}/proof', [SubscriptionController::class, 'proof']);
     Route::post('payments/{id}/process', [SubscriptionController::class, 'process']);
